@@ -137,7 +137,7 @@ export function EditorToolbar({
     <header
       data-tauri-drag-region
       className={`relative z-30 flex h-[48px] shrink-0 items-center justify-between border-b border-black/[0.08] bg-white/95 pr-3 backdrop-blur-md ${
-        isMac ? "pl-[76px]" : "pl-3"
+        isMac ? "pl-[88px]" : "pl-3"
       }`}
     >
       {/* Left: Primary Actions + Crop + Undo */}

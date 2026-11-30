@@ -185,6 +185,8 @@ pub fn open_preferences(app: &AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| format!("Failed to open Preferences window: {e}"))?;
     configure_webview_window(&win);
+    #[cfg(target_os = "macos")]
+    macos_window::install_traffic_light_keeper(&win, 34.0, 14.0);
     schedule_reveal_fallback(app, LABEL_PREFERENCES.to_string(), true, 800);
     Ok(())
 }
@@ -256,6 +258,8 @@ pub fn open_editor(
         .build()
         .map_err(|e| format!("Failed to open Editor window: {e}"))?;
     configure_webview_window(&win);
+    #[cfg(target_os = "macos")]
+    macos_window::install_traffic_light_keeper(&win, 48.0, 16.0);
     schedule_reveal_fallback(app, label, true, 1500);
     Ok(())
 }
