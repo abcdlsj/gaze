@@ -25,9 +25,24 @@ pub fn configure_webview_120hz(window: &WebviewWindow) {
     });
 }
 
+/// Activates Gaze on macOS, preferring macOS 14+ Cooperative Activation `[NSApp activate]`
+/// so activation yields granted by launchers (Beck / Raycast / Spotlight) or Dock reopen are
+/// honored cleanly, with fallback to `activateIgnoringOtherApps:` on macOS < 14.
+fn activate_application(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: Valid AppKit main-thread activation selectors.
+    unsafe {
+        let responds_activate: bool = msg_send![&*app, respondsToSelector: sel!(activate)];
+        if responds_activate {
+            let _: () = msg_send![&*app, activate];
+        } else {
+            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
+        }
+    }
+}
+
 /// Brings a Gaze window to the foreground on macOS without altering the app's
-/// `ActivationPolicy::Accessory` state. Calling `activateIgnoringOtherApps:` +
-/// `makeKeyAndOrderFront:` resolves focus races when launched from Raycast / Spotlight.
+/// `ActivationPolicy::Accessory` state.
 pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u64>) {
     let win_handle = window.clone();
     let _ = window.run_on_main_thread(move || {
@@ -36,11 +51,7 @@ pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u6
         };
         let _ = win_handle.unminimize();
         let _ = win_handle.show();
-        let app = NSApplication::sharedApplication(mtm);
-        // SAFETY: Valid AppKit main-thread activation selector.
-        unsafe {
-            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
-        }
+        activate_application(mtm);
         if let Ok(raw_window) = win_handle.ns_window() {
             if !raw_window.is_null() {
                 let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
@@ -69,10 +80,7 @@ pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u6
                 if !ns_window.isVisible() {
                     return;
                 }
-                let app = NSApplication::sharedApplication(mtm);
-                unsafe {
-                    let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
-                }
+                activate_application(mtm);
                 ns_window.makeKeyAndOrderFront(None);
                 let _ = win_main.set_focus();
             });
@@ -244,6 +252,8 @@ mod tests {
     fn appkit_activation_selectors_exist() {
         let app_cls = AnyClass::get(c"NSApplication").expect("NSApplication class");
         let win_cls = AnyClass::get(c"NSWindow").expect("NSWindow class");
+        let has_activate: bool =
+            unsafe { msg_send![app_cls, instancesRespondToSelector: sel!(activate)] };
         let app_ok: bool = unsafe {
             msg_send![
                 app_cls,
@@ -256,7 +266,7 @@ mod tests {
                 instancesRespondToSelector: sel!(makeKeyAndOrderFront:)
             ]
         };
-        assert!(app_ok);
+        assert!(has_activate || app_ok);
         assert!(win_ok);
     }
 }
