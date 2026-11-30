@@ -125,6 +125,8 @@ export type TextStyle = "plain" | "badge";
 
 export type RedactMode = "blur" | "pixelate" | "blackout";
 
+export type RedactShape = "brush" | "rect";
+
 export type ResizeHandleId =
   | "nw"
   | "n"
@@ -188,10 +190,13 @@ export interface PenAnnotation extends AnnotationBase {
 
 export interface RedactAnnotation extends AnnotationBase {
   type: "blur" | "pixelate" | "blackout";
+  shape?: RedactShape;
   x: number;
   y: number;
   width: number;
   height: number;
+  points?: Point[];
+  brushSize?: number;
   strength: number;
 }
 

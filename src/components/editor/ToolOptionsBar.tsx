@@ -1,14 +1,24 @@
 import type { CSSProperties } from "react";
-import { Check, CopyPlus, RotateCcw, Trash2, X } from "lucide-react";
+import {
+  Check,
+  CopyPlus,
+  Paintbrush,
+  RotateCcw,
+  SlidersHorizontal,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import type {
   Annotation,
   BackdropConfig,
   EditorTool,
   RedactMode,
+  RedactShape,
   ShapeFillStyle,
   TextStyle,
 } from "../../types";
-import { getShapeFillStyle } from "../../lib/canvas-render";
+import { getShapeFillStyle, isBrushRedact } from "../../lib/canvas-render";
 import {
   OPTIONS_ACTION_ICON_CLS,
   OPTIONS_BAR_SHELL_CLS,
@@ -39,6 +49,12 @@ const COLORS = [
 const BLACKOUT_COLORS = ["#18181B", "#FFFFFF", "#52525B", "#007AFF", "#EF4444"];
 
 const STROKE_PRESETS = [2, 3, 5, 8];
+
+const REDACT_BRUSH_SIZES = [
+  { label: "Small brush", size: 16, dot: 5.5 },
+  { label: "Medium brush", size: 28, dot: 8.5 },
+  { label: "Large brush", size: 44, dot: 12 },
+] as const;
 
 const COUNTER_SIZES = [
   { label: "S", radius: 11 },
@@ -118,6 +134,10 @@ interface Props {
   onTextStyleChange: (s: TextStyle) => void;
   blurStrength: number;
   onBlurStrengthChange: (s: number) => void;
+  redactShape: RedactShape;
+  onRedactShapeChange: (shape: RedactShape) => void;
+  redactBrushSize: number;
+  onRedactBrushSizeChange: (size: number) => void;
   spotlightOpacity: number;
   onSpotlightOpacityChange: (o: number) => void;
   shapeFillStyle: ShapeFillStyle;
@@ -158,6 +178,10 @@ export function ToolOptionsBar({
   onTextStyleChange,
   blurStrength,
   onBlurStrengthChange,
+  redactShape,
+  onRedactShapeChange,
+  redactBrushSize,
+  onRedactBrushSizeChange,
   spotlightOpacity,
   onSpotlightOpacityChange,
   shapeFillStyle,
@@ -219,6 +243,19 @@ export function ToolOptionsBar({
       selectedAnnotation.type === "pixelate")
       ? selectedAnnotation.strength
       : blurStrength;
+  const effectiveRedactShape: RedactShape =
+    selectedAnnotation &&
+    (selectedAnnotation.type === "blur" ||
+      selectedAnnotation.type === "pixelate" ||
+      selectedAnnotation.type === "blackout")
+      ? isBrushRedact(selectedAnnotation)
+        ? "brush"
+        : "rect"
+      : redactShape;
+  const effectiveRedactBrushSize =
+    selectedAnnotation && isBrushRedact(selectedAnnotation)
+      ? (selectedAnnotation.brushSize ?? redactBrushSize)
+      : redactBrushSize;
   const effectiveSpotlightOpacity =
     selectedAnnotation?.type === "spotlight"
       ? (selectedAnnotation.opacity ?? 0.52)
@@ -449,8 +486,9 @@ export function ToolOptionsBar({
       ) : contextKind === "blur" ||
         contextKind === "pixelate" ||
         contextKind === "blackout" ? (
-        <div className={OPTIONS_ROW_CLS}>
+        <div className="flex items-center gap-[8px]">
           <SegmentedControl<RedactMode>
+            compact
             options={[
               { value: "blur", label: "Blur" },
               { value: "pixelate", label: "Pixelate" },
@@ -462,6 +500,71 @@ export function ToolOptionsBar({
 
           <span className={OPTIONS_DIVIDER_CLS} />
 
+          <div
+            className={OPTIONS_SEGMENT_TRACK_CLS}
+            role="group"
+            aria-label="Redaction shape"
+          >
+            <button
+              type="button"
+              title="Brush (smear)"
+              aria-label="Brush"
+              aria-pressed={effectiveRedactShape === "brush"}
+              onClick={() => onRedactShapeChange("brush")}
+              className={optionsSegmentBtnClass(
+                effectiveRedactShape === "brush",
+                true,
+              )}
+            >
+              <Paintbrush className="h-[13px] w-[13px] stroke-[1.85]" />
+            </button>
+            <button
+              type="button"
+              title="Rectangle"
+              aria-label="Rectangle"
+              aria-pressed={effectiveRedactShape === "rect"}
+              onClick={() => onRedactShapeChange("rect")}
+              className={optionsSegmentBtnClass(
+                effectiveRedactShape === "rect",
+                true,
+              )}
+            >
+              <Square className="h-[12.5px] w-[12.5px] stroke-[1.85]" />
+            </button>
+          </div>
+
+          {effectiveRedactShape === "brush" && (
+            <>
+              <span className={OPTIONS_DIVIDER_CLS} />
+              <div
+                className="flex items-center gap-[2px]"
+                title="Brush size ([ / ])"
+              >
+                {REDACT_BRUSH_SIZES.map((preset) => {
+                  const active =
+                    Math.abs(effectiveRedactBrushSize - preset.size) < 4;
+                  return (
+                    <button
+                      key={preset.size}
+                      type="button"
+                      aria-label={preset.label}
+                      aria-pressed={active}
+                      onClick={() => onRedactBrushSizeChange(preset.size)}
+                      className={optionsCircleIconBtnClass({ active })}
+                    >
+                      <span
+                        className="rounded-full bg-current"
+                        style={{ width: preset.dot, height: preset.dot }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <span className={OPTIONS_DIVIDER_CLS} />
+
           {contextKind === "blackout" ? (
             renderColorSwatches(
               BLACKOUT_COLORS,
@@ -469,15 +572,22 @@ export function ToolOptionsBar({
               onBlackoutColorChange,
             )
           ) : (
-            <label className={OPTIONS_SLIDER_LABEL_CLS}>
-              <span>Strength</span>
+            <label
+              className={OPTIONS_SLIDER_LABEL_CLS}
+              title="Strength"
+            >
+              {effectiveRedactShape === "rect" ? (
+                <span>Strength</span>
+              ) : (
+                <SlidersHorizontal className="h-[13px] w-[13px] stroke-[1.8] text-[#52525B]" />
+              )}
               <input
                 type="range"
                 min={4}
                 max={28}
                 value={effectiveBlurStrength}
                 onChange={(e) => onBlurStrengthChange(Number(e.target.value))}
-                className="gaze-slider w-[80px]"
+                className="gaze-slider w-[64px]"
                 style={{
                   background: sliderTrack(effectiveBlurStrength, 4, 28),
                 }}

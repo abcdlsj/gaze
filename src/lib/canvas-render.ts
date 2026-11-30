@@ -2,11 +2,25 @@ import type {
   Annotation,
   BackdropConfig,
   Point,
+  RedactAnnotation,
   ResizeHandleId,
   ShapeAnnotation,
   ShapeFillStyle,
   TextAnnotation,
 } from "../types";
+
+export function isBrushRedact(
+  ann: Annotation,
+): ann is RedactAnnotation & { points: Point[] } {
+  return (
+    (ann.type === "blur" ||
+      ann.type === "pixelate" ||
+      ann.type === "blackout") &&
+    ann.shape === "brush" &&
+    Array.isArray(ann.points) &&
+    ann.points.length > 0
+  );
+}
 
 export function isLightHexColor(hex: string): boolean {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -108,10 +122,12 @@ function fillBackdrop(
 // Reusable scratch canvases to avoid per-frame DOM allocations during live drag
 let blurScratchCanvas: HTMLCanvasElement | null = null;
 let pixelScratchCanvas: HTMLCanvasElement | null = null;
+let pixelSourceScratchCanvas: HTMLCanvasElement | null = null;
+let redactMaskCanvas: HTMLCanvasElement | null = null;
 let measureCanvas: HTMLCanvasElement | null = null;
 
 function getScratchCanvas(
-  kind: "blur" | "pixel" | "measure",
+  kind: "blur" | "pixel" | "pixelSource" | "redactMask" | "measure",
 ): HTMLCanvasElement {
   if (kind === "blur") {
     if (!blurScratchCanvas) blurScratchCanvas = document.createElement("canvas");
@@ -122,12 +138,39 @@ function getScratchCanvas(
       pixelScratchCanvas = document.createElement("canvas");
     return pixelScratchCanvas;
   }
+  if (kind === "pixelSource") {
+    if (!pixelSourceScratchCanvas)
+      pixelSourceScratchCanvas = document.createElement("canvas");
+    return pixelSourceScratchCanvas;
+  }
+  if (kind === "redactMask") {
+    if (!redactMaskCanvas) redactMaskCanvas = document.createElement("canvas");
+    return redactMaskCanvas;
+  }
   if (!measureCanvas) measureCanvas = document.createElement("canvas");
   return measureCanvas;
 }
 
 /**
- * Pure software 3-pass separable sliding-window box blur (converges to Gaussian blur).
+ * Exact 3-pass box radii whose combined variance matches Gaussian `sigma`
+ * (Peter Kovesi / Ivan Kutskir formula). Avoids quantization dead zones when dragging a slider.
+ */
+function boxRadiiForSigma(sigma: number): [number, number, number] {
+  const s = Math.max(0.5, sigma);
+  const wIdeal = Math.sqrt((12 * s * s) / 3 + 1);
+  let wl = Math.floor(wIdeal);
+  if (wl % 2 === 0) wl -= 1;
+  wl = Math.max(1, wl);
+  const wu = wl + 2;
+  const mIdeal = (12 * s * s - 3 * wl * wl - 12 * wl - 9) / (-4 * wl - 4);
+  const m = Math.max(0, Math.min(3, Math.round(mIdeal)));
+  const rl = (wl - 1) >> 1;
+  const ru = (wu - 1) >> 1;
+  return [m > 0 ? rl : ru, m > 1 ? rl : ru, m > 2 ? rl : ru];
+}
+
+/**
+ * Pure software separable sliding-window box blur (converges to Gaussian blur).
  * O(W * H) regardless of radius; works identically across macOS WKWebView, WebView2, and headless canvases
  * without relying on CanvasRenderingContext2D.filter (which WKWebView silently ignores).
  */
@@ -135,17 +178,24 @@ export function boxBlurRgbaInPlace(
   data: Uint8ClampedArray,
   width: number,
   height: number,
-  radius: number,
+  radius: number | readonly number[],
   passes = 3,
 ): void {
-  const r = Math.max(0, Math.floor(radius));
-  if (r === 0 || width <= 0 || height <= 0) return;
+  if (width <= 0 || height <= 0) return;
+  const radii: number[] =
+    typeof radius === "number"
+      ? Array.from({ length: passes }, () => Math.max(0, Math.floor(radius)))
+      : radius.map((v) => Math.max(0, Math.floor(v)));
+  if (radii.every((r) => r === 0)) return;
 
   const tmp = new Uint8ClampedArray(data.length);
-  const diam = r * 2 + 1;
-  const inv = 1 / diam;
 
-  for (let pass = 0; pass < passes; pass++) {
+  for (let pass = 0; pass < radii.length; pass++) {
+    const r = radii[pass];
+    if (r <= 0) continue;
+    const diam = r * 2 + 1;
+    const inv = 1 / diam;
+
     // Horizontal pass: data -> tmp
     for (let y = 0; y < height; y++) {
       const rowOff = y * width * 4;
@@ -264,14 +314,16 @@ function drawBlurredRegion(
   if (!clamped) return;
   const { rx, ry, rw, rh } = clamped;
 
-  // Target Gaussian blur radius in physical pixels
-  const targetRadius = Math.max(3, Math.round(strength * scaleFactor * 0.9));
-  // Downsample proportionally for huge radii so blurring stays <1ms at 120fps
-  const ds = targetRadius >= 22 ? 4 : targetRadius >= 10 ? 2 : 1;
-  const smallR = Math.max(1, Math.round(targetRadius / ds));
+  // Calibrated Gaussian sigma in logical pt: 2pt (subtle) -> 6.3pt (default 12) -> 20pt (heavy)
+  const norm = Math.max(0, Math.min(1, (strength - 4) / 24));
+  const sigmaPt = 2 + Math.pow(norm, 1.3) * 18;
+  const sigmaPx = Math.max(1.5, sigmaPt * scaleFactor);
+  // Conservative downsampling keeps <1ms perf without introducing slider dead zones
+  const ds = sigmaPx > 30 ? 3 : sigmaPx > 12 ? 2 : 1;
+  const radii = boxRadiiForSigma(sigmaPx / ds);
 
   // Pad ROI so surrounding pixels contribute seamlessly without edge darkening
-  const pad = Math.min(Math.max(targetRadius * 2, 16), 96);
+  const pad = Math.min(Math.max(Math.ceil(sigmaPx * 2.5), 16), 128);
   const sx0 = Math.max(0, rx - pad);
   const sy0 = Math.max(0, ry - pad);
   const sx1 = Math.min(imgW, rx + rw + pad);
@@ -294,16 +346,16 @@ function drawBlurredRegion(
   sctx.drawImage(sourceImage, sx0, sy0, sw, sh, 0, 0, bufW, bufH);
 
   const imgData = sctx.getImageData(0, 0, bufW, bufH);
-  boxBlurRgbaInPlace(imgData.data, bufW, bufH, smallR, 3);
+  boxBlurRgbaInPlace(imgData.data, bufW, bufH, radii);
   sctx.putImageData(imgData, 0, 0);
 
-  // Compute exact sub-rect inside scratch canvas corresponding to [rx, ry, rw, rh]
+  // Compute exact sub-rect inside scratch canvas corresponding to [rx, ry, rw, rh], strictly clamped
   const scaleX = bufW / sw;
   const scaleY = bufH / sh;
-  const cropX = (rx - sx0) * scaleX;
-  const cropY = (ry - sy0) * scaleY;
-  const cropW = rw * scaleX;
-  const cropH = rh * scaleY;
+  const cropX = Math.max(0, Math.min(bufW - 1e-3, (rx - sx0) * scaleX));
+  const cropY = Math.max(0, Math.min(bufH - 1e-3, (ry - sy0) * scaleY));
+  const cropW = Math.max(1e-3, Math.min(bufW - cropX, rw * scaleX));
+  const cropH = Math.max(1e-3, Math.min(bufH - cropY, rh * scaleY));
 
   ctx.save();
   ctx.beginPath();
@@ -313,6 +365,29 @@ function drawBlurredRegion(
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(scratch, cropX, cropY, cropW, cropH, rx, ry, rw, rh);
   ctx.restore();
+}
+
+function readSourceRgba(
+  sourceImage: HTMLImageElement | HTMLCanvasElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): Uint8ClampedArray | null {
+  if (sourceImage instanceof HTMLCanvasElement) {
+    const sctx = sourceImage.getContext("2d", { willReadFrequently: true });
+    if (sctx) {
+      return sctx.getImageData(x, y, w, h).data;
+    }
+  }
+  const tmp = getScratchCanvas("pixelSource");
+  tmp.width = w;
+  tmp.height = h;
+  const tctx = tmp.getContext("2d", { willReadFrequently: true });
+  if (!tctx) return null;
+  tctx.clearRect(0, 0, w, h);
+  tctx.drawImage(sourceImage, x, y, w, h, 0, 0, w, h);
+  return tctx.getImageData(0, 0, w, h).data;
 }
 
 function drawPixelatedRegion(
@@ -330,8 +405,12 @@ function drawPixelatedRegion(
   if (!clamped) return;
   const { rx, ry, rw, rh } = clamped;
 
-  const blockSize = Math.max(6, Math.round(strength * scaleFactor * 1.15));
-  // Align mosaic cells to global image grid so resizing/moving never causes block shimmer
+  // Logical block size: 3pt (strength 4) -> 8.8pt (default 12) -> 20.3pt (strength 28)
+  const blockSize = Math.max(
+    4,
+    Math.round((3 + Math.max(0, strength - 4) * 0.72) * scaleFactor),
+  );
+  // Align mosaic cells to global image grid so moving/overlapping never shimmers
   const gx0 = Math.floor(rx / blockSize) * blockSize;
   const gy0 = Math.floor(ry / blockSize) * blockSize;
   const gx1 = Math.min(imgW, Math.ceil((rx + rw) / blockSize) * blockSize);
@@ -339,28 +418,184 @@ function drawPixelatedRegion(
   const gw = Math.max(1, gx1 - gx0);
   const gh = Math.max(1, gy1 - gy0);
 
-  const cols = Math.max(1, Math.round(gw / blockSize));
-  const rows = Math.max(1, Math.round(gh / blockSize));
+  const cols = Math.max(1, Math.ceil(gw / blockSize));
+  const rows = Math.max(1, Math.ceil(gh / blockSize));
 
+  const src = readSourceRgba(sourceImage, gx0, gy0, gw, gh);
+  if (!src) return;
+
+  // True area-averaging per cell (avoids CoreGraphics/WKWebView single-step downscale aliasing)
   const scratch = getScratchCanvas("pixel");
   scratch.width = cols;
   scratch.height = rows;
   const sctx = scratch.getContext("2d");
   if (!sctx) return;
 
-  sctx.imageSmoothingEnabled = true;
-  sctx.imageSmoothingQuality = "medium";
-  sctx.clearRect(0, 0, cols, rows);
-  sctx.drawImage(sourceImage, gx0, gy0, gw, gh, 0, 0, cols, rows);
+  const outData = sctx.createImageData(cols, rows);
+  const dst = outData.data;
+
+  for (let row = 0; row < rows; row++) {
+    const by0 = row * blockSize;
+    const by1 = Math.min(gh, by0 + blockSize);
+    for (let col = 0; col < cols; col++) {
+      const bx0 = col * blockSize;
+      const bx1 = Math.min(gw, bx0 + blockSize);
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+      let sa = 0;
+      let count = 0;
+      for (let py = by0; py < by1; py++) {
+        let p = (py * gw + bx0) * 4;
+        for (let px = bx0; px < bx1; px++) {
+          sr += src[p];
+          sg += src[p + 1];
+          sb += src[p + 2];
+          sa += src[p + 3];
+          p += 4;
+          count++;
+        }
+      }
+      const o = (row * cols + col) * 4;
+      if (count > 0) {
+        dst[o] = Math.round(sr / count);
+        dst[o + 1] = Math.round(sg / count);
+        dst[o + 2] = Math.round(sb / count);
+        dst[o + 3] = Math.round(sa / count);
+      }
+    }
+  }
+  sctx.putImageData(outData, 0, 0);
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(rx, ry, rw, rh);
   ctx.clip();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(scratch, 0, 0, cols, rows, gx0, gy0, gw, gh);
+  ctx.drawImage(
+    scratch,
+    0,
+    0,
+    cols,
+    rows,
+    gx0,
+    gy0,
+    cols * blockSize,
+    rows * blockSize,
+  );
   ctx.imageSmoothingEnabled = true;
   ctx.restore();
+}
+
+function strokeSmoothBrush(
+  ctx: CanvasRenderingContext2D,
+  points: Point[],
+  diameter: number,
+  color: string,
+) {
+  if (points.length === 0) return;
+  if (points.length === 1) {
+    ctx.beginPath();
+    ctx.arc(points[0].x, points[0].y, diameter / 2, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    return;
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = diameter;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  if (points.length === 2) {
+    ctx.lineTo(points[1].x, points[1].y);
+  } else {
+    for (let i = 1; i < points.length - 1; i++) {
+      const midX = (points[i].x + points[i + 1].x) / 2;
+      const midY = (points[i].y + points[i + 1].y) / 2;
+      ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last.x, last.y);
+  }
+  ctx.stroke();
+}
+
+function drawBrushRedact(
+  ctx: CanvasRenderingContext2D,
+  sourceImage: HTMLImageElement | HTMLCanvasElement,
+  ann: RedactAnnotation & { points: Point[] },
+  scaleFactor: number,
+) {
+  const diameter = Math.max(4, (ann.brushSize ?? 28) * scaleFactor);
+  if (ann.type === "blackout") {
+    strokeSmoothBrush(ctx, ann.points, diameter, ann.color || "#18181B");
+    return;
+  }
+
+  const { w: imgW, h: imgH } = getSourceDimensions(sourceImage);
+  const radius = diameter / 2 + 2;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of ann.points) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (!Number.isFinite(minX)) return;
+
+  const clamped = clampRectToImage(
+    minX - radius,
+    minY - radius,
+    maxX - minX + radius * 2,
+    maxY - minY + radius * 2,
+    imgW,
+    imgH,
+  );
+  if (!clamped) return;
+  const { rx, ry, rw, rh } = clamped;
+
+  const mask = getScratchCanvas("redactMask");
+  mask.width = rw;
+  mask.height = rh;
+  const mctx = mask.getContext("2d");
+  if (!mctx) return;
+
+  mctx.save();
+  mctx.globalCompositeOperation = "source-over";
+  mctx.clearRect(0, 0, rw, rh);
+  mctx.translate(-rx, -ry);
+  if (ann.type === "blur") {
+    drawBlurredRegion(
+      mctx,
+      sourceImage,
+      rx,
+      ry,
+      rw,
+      rh,
+      ann.strength,
+      scaleFactor,
+    );
+  } else {
+    drawPixelatedRegion(
+      mctx,
+      sourceImage,
+      rx,
+      ry,
+      rw,
+      rh,
+      ann.strength,
+      scaleFactor,
+    );
+  }
+  mctx.globalCompositeOperation = "destination-in";
+  strokeSmoothBrush(mctx, ann.points, diameter, "#000000");
+  mctx.restore();
+
+  ctx.drawImage(mask, rx, ry, rw, rh);
 }
 
 const TEXT_FONT_FAMILY =
@@ -539,11 +774,12 @@ export function renderComposite(
     drawAnnotation(ctx, sourceImage, ann, scaleFactor);
   }
 
-  // 2d. Live draft feedback outline for redaction/spotlight boxes (so dragging over flat colors is visible)
+  // 2d. Live draft feedback outline for rectangular redaction/spotlight boxes (so dragging over flat colors is visible)
   if (draftId) {
     const draft = annotations.find((a) => a.id === draftId);
     if (
       draft &&
+      !isBrushRedact(draft) &&
       (draft.type === "blur" ||
         draft.type === "pixelate" ||
         draft.type === "blackout" ||
@@ -574,42 +810,54 @@ function drawAnnotation(
 
   switch (ann.type) {
     case "blur": {
-      drawBlurredRegion(
-        ctx,
-        sourceImage,
-        ann.x,
-        ann.y,
-        ann.width,
-        ann.height,
-        ann.strength,
-        scaleFactor,
-      );
+      if (isBrushRedact(ann)) {
+        drawBrushRedact(ctx, sourceImage, ann, scaleFactor);
+      } else {
+        drawBlurredRegion(
+          ctx,
+          sourceImage,
+          ann.x,
+          ann.y,
+          ann.width,
+          ann.height,
+          ann.strength,
+          scaleFactor,
+        );
+      }
       break;
     }
 
     case "pixelate": {
-      drawPixelatedRegion(
-        ctx,
-        sourceImage,
-        ann.x,
-        ann.y,
-        ann.width,
-        ann.height,
-        ann.strength,
-        scaleFactor,
-      );
+      if (isBrushRedact(ann)) {
+        drawBrushRedact(ctx, sourceImage, ann, scaleFactor);
+      } else {
+        drawPixelatedRegion(
+          ctx,
+          sourceImage,
+          ann.x,
+          ann.y,
+          ann.width,
+          ann.height,
+          ann.strength,
+          scaleFactor,
+        );
+      }
       break;
     }
 
     case "blackout": {
-      const x = Math.min(ann.x, ann.x + ann.width);
-      const y = Math.min(ann.y, ann.y + ann.height);
-      const w = Math.abs(ann.width);
-      const h = Math.abs(ann.height);
-      if (w >= 1 && h >= 1) {
-        drawRoundedRectPath(ctx, x, y, w, h, 3 * scaleFactor);
-        ctx.fillStyle = ann.color || "#18181B";
-        ctx.fill();
+      if (isBrushRedact(ann)) {
+        drawBrushRedact(ctx, sourceImage, ann, scaleFactor);
+      } else {
+        const x = Math.min(ann.x, ann.x + ann.width);
+        const y = Math.min(ann.y, ann.y + ann.height);
+        const w = Math.abs(ann.width);
+        const h = Math.abs(ann.height);
+        if (w >= 1 && h >= 1) {
+          drawRoundedRectPath(ctx, x, y, w, h, 3 * scaleFactor);
+          ctx.fillStyle = ann.color || "#18181B";
+          ctx.fill();
+        }
       }
       break;
     }
@@ -938,13 +1186,34 @@ export function getAnnotationBounds(
     case "blur":
     case "pixelate":
     case "blackout":
-    case "spotlight":
+    case "spotlight": {
+      if (isBrushRedact(ann)) {
+        const r = ((ann.brushSize ?? 28) * scaleFactor) / 2;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const p of ann.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+        if (!Number.isFinite(minX)) return { x: 0, y: 0, w: 0, h: 0 };
+        return {
+          x: minX - r,
+          y: minY - r,
+          w: Math.max(8, maxX - minX + r * 2),
+          h: Math.max(8, maxY - minY + r * 2),
+        };
+      }
       return {
         x: Math.min(ann.x, ann.x + ann.width),
         y: Math.min(ann.y, ann.y + ann.height),
         w: Math.abs(ann.width),
         h: Math.abs(ann.height),
       };
+    }
     case "arrow":
     case "line":
     case "ruler": {
@@ -1005,6 +1274,7 @@ export function getAnnotationHandles(
     case "pixelate":
     case "blackout":
     case "spotlight": {
+      if (isBrushRedact(ann)) return [];
       const b = getAnnotationBounds(ann, scaleFactor);
       const mx = b.x + b.w / 2;
       const my = b.y + b.h / 2;
@@ -1074,13 +1344,15 @@ function drawSelectionAndHandles(
     ctx.setLineDash([]);
   } else {
     const b = getAnnotationBounds(ann, scaleFactor);
-    const pad =
-      ann.type === "text" || ann.type === "counter" || ann.type === "pen"
-        ? 4 * uiUnit
-        : 0;
+    const isDashed =
+      ann.type === "text" ||
+      ann.type === "counter" ||
+      ann.type === "pen" ||
+      isBrushRedact(ann);
+    const pad = isDashed ? 4 * uiUnit : 0;
     ctx.strokeStyle = "#007AFF";
     ctx.lineWidth = 1.5 * uiUnit;
-    if (ann.type === "text" || ann.type === "counter" || ann.type === "pen") {
+    if (isDashed) {
       ctx.setLineDash([4 * uiUnit, 3 * uiUnit]);
     }
     ctx.strokeRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2);
@@ -1203,6 +1475,24 @@ export function hitTestSingleAnnotation(
     case "blackout":
     case "spotlight":
     case "text": {
+      if (isBrushRedact(ann)) {
+        const brushTol =
+          ((ann.brushSize ?? 28) * scaleFactor) / 2 + 4 * uiUnit;
+        if (ann.points.length === 1) {
+          return (
+            Math.hypot(pt.x - ann.points[0].x, pt.y - ann.points[0].y) <=
+            brushTol
+          );
+        }
+        for (let i = 0; i < ann.points.length - 1; i++) {
+          if (
+            pointToSegmentDist(pt, ann.points[i], ann.points[i + 1]) <= brushTol
+          ) {
+            return true;
+          }
+        }
+        return false;
+      }
       const b = getAnnotationBounds(ann, scaleFactor);
       const pad = 4 * uiUnit;
       return (
@@ -1261,6 +1551,27 @@ export function normalizeAnnotation(ann: Annotation): Annotation {
     case "pixelate":
     case "blackout":
     case "spotlight": {
+      if (isBrushRedact(ann)) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const p of ann.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y > maxY) maxY = p.y;
+        }
+        return Number.isFinite(minX)
+          ? {
+              ...ann,
+              x: minX,
+              y: minY,
+              width: maxX - minX,
+              height: maxY - minY,
+            }
+          : ann;
+      }
       const x = Math.min(ann.x, ann.x + ann.width);
       const y = Math.min(ann.y, ann.y + ann.height);
       const width = Math.abs(ann.width);
@@ -1359,11 +1670,20 @@ export function translateAnnotation(
   dy: number,
 ): Annotation {
   switch (ann.type) {
-    case "rect":
-    case "ellipse":
     case "blur":
     case "pixelate":
     case "blackout":
+      if (isBrushRedact(ann)) {
+        return {
+          ...ann,
+          x: ann.x + dx,
+          y: ann.y + dy,
+          points: ann.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+        };
+      }
+      return { ...ann, x: ann.x + dx, y: ann.y + dy };
+    case "rect":
+    case "ellipse":
     case "spotlight":
     case "text":
     case "counter":

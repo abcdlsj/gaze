@@ -5,7 +5,6 @@ import {
   Copy,
   Crop,
   Ellipsis,
-  EyeOff,
   Focus,
   MousePointer2,
   Pencil,
@@ -21,7 +20,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { isMacPlatform } from "../../lib/hotkeys";
-import type { EditorTool } from "../../types";
+import type { EditorTool, RedactMode } from "../../types";
 import { Tooltip } from "../ui/Tooltip";
 import {
   BackdropFrameIcon,
@@ -39,6 +38,7 @@ import {
 
 interface Props {
   activeTool: EditorTool;
+  lastRedactMode: RedactMode;
   onSelectTool: (tool: EditorTool) => void;
   onCopy: () => void;
   onSave: () => void;
@@ -65,6 +65,7 @@ interface Props {
 
 export function EditorToolbar({
   activeTool,
+  lastRedactMode,
   onSelectTool,
   onCopy,
   onSave,
@@ -290,7 +291,9 @@ export function EditorToolbar({
             type="button"
             aria-label="Blur / Mosaic / Blackout"
             aria-pressed={isRedactActive}
-            onClick={() => onSelectTool(isRedactActive ? activeTool : "blur")}
+            onClick={() => {
+              if (!isRedactActive) onSelectTool(lastRedactMode);
+            }}
             className={iconBtn(isRedactActive)}
           >
             <MosaicBlurIcon className={iconCls} />
@@ -370,40 +373,6 @@ export function EditorToolbar({
                 </span>
                 <span className={shortcutCls(activeTool === "spotlight")}>
                   H
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectTool("pixelate");
-                  setMoreOpen(false);
-                }}
-                className={toolbarMenuItemClass(activeTool === "pixelate")}
-              >
-                <span className="flex items-center gap-2">
-                  <MosaicBlurIcon
-                    className={menuIconCls(activeTool === "pixelate")}
-                  />{" "}
-                  Pixelate
-                </span>
-                <span className={shortcutCls(activeTool === "pixelate")}>
-                  X
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectTool("blackout");
-                  setMoreOpen(false);
-                }}
-                className={toolbarMenuItemClass(activeTool === "blackout")}
-              >
-                <span className="flex items-center gap-2">
-                  <EyeOff className={menuIconCls(activeTool === "blackout")} />{" "}
-                  Blackout
-                </span>
-                <span className={shortcutCls(activeTool === "blackout")}>
-                  K
                 </span>
               </button>
 

@@ -8,6 +8,7 @@ import {
   hitTestAnnotation,
   hitTestHandle,
   hitTestSingleAnnotation,
+  isBrushRedact,
   isLightHexColor,
   normalizeAnnotation,
   renderComposite,
@@ -37,6 +38,7 @@ import type {
   InplaceSession,
   Point,
   RedactMode,
+  RedactShape,
   ResizeHandleId,
   ShapeFillStyle,
   TextStyle,
@@ -121,9 +123,10 @@ export function EditorWindow({
     window.addEventListener("focus", focusRoot);
     return () => window.removeEventListener("focus", focusRoot);
   }, [inplace]);
-  // Direct DOM refs for zero-rerender 120fps live color inspector
+  // Direct DOM refs for zero-rerender 120fps live color inspector & brush cursor preview
   const colorDotRef = useRef<HTMLSpanElement | null>(null);
   const colorHexRef = useRef<HTMLSpanElement | null>(null);
+  const brushCursorRef = useRef<HTMLDivElement | null>(null);
   const hoverHexRef = useRef<string>("#000000");
   // Cached composite RGBA pixel buffer for O(1) color lookup without GPU getImageData stalls
   const compositePixelsRef = useRef<{
@@ -157,6 +160,13 @@ export function EditorWindow({
   const [fontSize, setFontSize] = useState<number>(16);
   const [textStyle, setTextStyle] = useState<TextStyle>("plain");
   const [blurStrength, setBlurStrength] = useState<number>(12);
+  const [redactShape, setRedactShape] = useState<RedactShape>("brush");
+  const [redactBrushSize, setRedactBrushSize] = useState<number>(28);
+  const [lastRedactMode, setLastRedactMode] = useState<RedactMode>(
+    inplace?.tool === "pixelate" || inplace?.tool === "blackout"
+      ? inplace.tool
+      : "blur",
+  );
   const [spotlightOpacity, setSpotlightOpacity] = useState<number>(0.52);
   const [shapeFillStyle, setShapeFillStyle] =
     useState<ShapeFillStyle>("outline");
@@ -503,6 +513,9 @@ export function EditorWindow({
       if (textDraft) {
         commitTextDraft();
       }
+      if (tool === "blur" || tool === "pixelate" || tool === "blackout") {
+        setLastRedactMode(tool);
+      }
       setActiveTool(tool);
       // Clear selection when switching to a different tool so you don't accidentally drag an old item
       if (tool !== "select") {
@@ -651,6 +664,7 @@ export function EditorWindow({
 
   const handleSelectRedactMode = useCallback(
     (mode: RedactMode) => {
+      setLastRedactMode(mode);
       if (
         selectedAnnotation &&
         (selectedAnnotation.type === "blur" ||
@@ -676,6 +690,45 @@ export function EditorWindow({
       }
     },
     [selectedAnnotation, activeTool, blackoutColor, patchSelectedAnnotation],
+  );
+
+  const handleRedactShapeChange = useCallback(
+    (shape: RedactShape) => {
+      setRedactShape(shape);
+      if (
+        selectedAnnotation &&
+        (selectedAnnotation.type === "blur" ||
+          selectedAnnotation.type === "pixelate" ||
+          selectedAnnotation.type === "blackout")
+      ) {
+        const curShape: RedactShape = isBrushRedact(selectedAnnotation)
+          ? "brush"
+          : "rect";
+        if (curShape !== shape) {
+          setSelectedId(null);
+        }
+      }
+      if (
+        activeTool !== "blur" &&
+        activeTool !== "pixelate" &&
+        activeTool !== "blackout"
+      ) {
+        setActiveTool(lastRedactMode);
+      }
+    },
+    [selectedAnnotation, activeTool, lastRedactMode],
+  );
+
+  const handleRedactBrushSizeChange = useCallback(
+    (size: number) => {
+      setRedactBrushSize(size);
+      if (selectedAnnotation && isBrushRedact(selectedAnnotation)) {
+        patchSelectedAnnotation("redact-brush-size", (a) =>
+          isBrushRedact(a) ? { ...a, brushSize: size } : a,
+        );
+      }
+    },
+    [selectedAnnotation, patchSelectedAnnotation],
   );
 
   const handleDuplicateSelected = useCallback(() => {
@@ -750,11 +803,32 @@ export function EditorWindow({
       setAnnotations((prev) =>
         prev.map((a) => {
           switch (a.type) {
-            case "rect":
-            case "ellipse":
             case "blur":
             case "pixelate":
             case "blackout":
+              if (isBrushRedact(a)) {
+                return {
+                  ...a,
+                  x: a.x * sx,
+                  y: a.y * sy,
+                  width: a.width * sx,
+                  height: a.height * sy,
+                  points: a.points.map((p) => ({ x: p.x * sx, y: p.y * sy })),
+                  brushSize: Math.max(
+                    8,
+                    Math.round((a.brushSize ?? 28) * ((sx + sy) / 2)),
+                  ),
+                };
+              }
+              return {
+                ...a,
+                x: a.x * sx,
+                y: a.y * sy,
+                width: a.width * sx,
+                height: a.height * sy,
+              };
+            case "rect":
+            case "ellipse":
             case "spotlight":
               return {
                 ...a,
@@ -1076,14 +1150,33 @@ export function EditorWindow({
       if (!mod && !e.altKey && (e.key === "[" || e.key === "]")) {
         const delta = e.key === "]" ? 1 : -1;
         const ctxKind = selectedAnnotation ? selectedAnnotation.type : activeTool;
-        if (ctxKind === "blur" || ctxKind === "pixelate") {
-          const cur =
-            selectedAnnotation &&
-            (selectedAnnotation.type === "blur" ||
-              selectedAnnotation.type === "pixelate")
-              ? selectedAnnotation.strength
-              : blurStrength;
-          handleBlurStrengthChange(Math.max(4, Math.min(28, cur + delta * 2)));
+        if (
+          ctxKind === "blur" ||
+          ctxKind === "pixelate" ||
+          ctxKind === "blackout"
+        ) {
+          const isBrushCtx = selectedAnnotation
+            ? isBrushRedact(selectedAnnotation)
+            : redactShape === "brush";
+          if (isBrushCtx) {
+            const cur =
+              selectedAnnotation && isBrushRedact(selectedAnnotation)
+                ? (selectedAnnotation.brushSize ?? redactBrushSize)
+                : redactBrushSize;
+            handleRedactBrushSizeChange(
+              Math.max(10, Math.min(72, cur + delta * 4)),
+            );
+          } else if (ctxKind === "blur" || ctxKind === "pixelate") {
+            const cur =
+              selectedAnnotation &&
+              (selectedAnnotation.type === "blur" ||
+                selectedAnnotation.type === "pixelate")
+                ? selectedAnnotation.strength
+                : blurStrength;
+            handleBlurStrengthChange(
+              Math.max(4, Math.min(28, cur + delta * 2)),
+            );
+          }
         } else if (ctxKind === "text") {
           const cur =
             selectedAnnotation?.type === "text"
@@ -1149,6 +1242,8 @@ export function EditorWindow({
     selectedAnnotation,
     scaleFactor,
     blurStrength,
+    redactShape,
+    redactBrushSize,
     fontSize,
     strokeWidth,
     applyCrop,
@@ -1157,6 +1252,7 @@ export function EditorWindow({
     handleDeleteSelected,
     handleDuplicateSelected,
     handleBlurStrengthChange,
+    handleRedactBrushSizeChange,
     handleFontSizeChange,
     handleStrokeWidthChange,
     handleRedo,
@@ -1233,38 +1329,89 @@ export function EditorWindow({
     }
   }, []);
 
+  const isRedactTool =
+    activeTool === "blur" ||
+    activeTool === "pixelate" ||
+    activeTool === "blackout";
+  const isRedactBrushActive =
+    isRedactTool && redactShape === "brush" && !spacePressed;
+
+  const hideBrushCursor = useCallback(() => {
+    const el = brushCursorRef.current;
+    if (el) el.style.opacity = "0";
+  }, []);
+
+  const syncBrushCursor = useCallback(
+    (clientX: number, clientY: number, show: boolean) => {
+      const el = brushCursorRef.current;
+      if (!el) return;
+      if (!show) {
+        el.style.opacity = "0";
+        return;
+      }
+      const d = Math.max(8, Math.round(redactBrushSize * zoom));
+      const r = d / 2;
+      el.style.width = `${d}px`;
+      el.style.height = `${d}px`;
+      el.style.transform = `translate3d(${clientX - r}px, ${clientY - r}px, 0)`;
+      el.style.opacity = "1";
+    },
+    [redactBrushSize, zoom],
+  );
+
   // Zero-rerender dynamic cursor feedback based on handle/annotation hover
   const updateHoverCursor = useCallback(
-    (pt: Point | null) => {
+    (pt: Point | null, client?: Point) => {
       const vp = viewportRef.current;
       if (!vp) return;
       if (spacePressed) {
+        hideBrushCursor();
         vp.style.cursor = dragRef.current?.kind === "pan" ? "grabbing" : "grab";
         return;
       }
-      if (dragRef.current) return;
+      if (dragRef.current) {
+        if (client && dragRef.current.kind === "draw" && isRedactBrushActive) {
+          syncBrushCursor(client.x, client.y, true);
+          vp.style.cursor = "none";
+        } else {
+          hideBrushCursor();
+        }
+        return;
+      }
       if (pt) {
         if (selectedAnnotation) {
           const handle = hitTestHandle(selectedAnnotation, pt, scaleFactor, zoom);
           if (handle) {
+            hideBrushCursor();
             vp.style.cursor = handle.cursor;
             return;
           }
           if (
             activeTool !== "pen" &&
+            !isRedactBrushActive &&
             activeTool !== "crop" &&
             hitTestSingleAnnotation(selectedAnnotation, pt, scaleFactor, zoom)
           ) {
+            hideBrushCursor();
             vp.style.cursor = "move";
             return;
           }
         }
         if (activeTool === "select" || activeTool === "frame") {
+          hideBrushCursor();
           const hit = hitTestAnnotation(annotations, pt, scaleFactor, zoom);
           vp.style.cursor = hit ? "move" : "default";
           return;
         }
+        if (isRedactBrushActive && client) {
+          const overImage =
+            pt.x >= 0 && pt.x <= imgSize.w && pt.y >= 0 && pt.y <= imgSize.h;
+          syncBrushCursor(client.x, client.y, overImage);
+          vp.style.cursor = overImage ? "none" : "crosshair";
+          return;
+        }
       }
+      hideBrushCursor();
       vp.style.cursor =
         activeTool === "select" || activeTool === "frame"
           ? "default"
@@ -1272,7 +1419,18 @@ export function EditorWindow({
             ? "text"
             : "crosshair";
     },
-    [spacePressed, selectedAnnotation, activeTool, annotations, scaleFactor, zoom],
+    [
+      spacePressed,
+      selectedAnnotation,
+      activeTool,
+      isRedactBrushActive,
+      annotations,
+      scaleFactor,
+      zoom,
+      imgSize,
+      hideBrushCursor,
+      syncBrushCursor,
+    ],
   );
 
   // Sync cursor whenever tool or spacebar changes
@@ -1347,9 +1505,10 @@ export function EditorWindow({
         return;
       }
 
-      // 2. Direct move of the currently selected annotation (except pen so rapid sketching isn't blocked)
+      // 2. Direct move of the currently selected annotation (except pen & redact brush so rapid sketching/smearing isn't blocked)
       if (
         activeTool !== "pen" &&
+        !isRedactBrushActive &&
         hitTestSingleAnnotation(selectedAnnotation, pt, scaleFactor, zoom)
       ) {
         let targetAnn = selectedAnnotation;
@@ -1501,17 +1660,34 @@ export function EditorWindow({
       case "blur":
       case "pixelate":
       case "blackout":
-        initial = {
-          id,
-          type: activeTool,
-          x: pt.x,
-          y: pt.y,
-          width: 0,
-          height: 0,
-          strength: blurStrength,
-          color: activeTool === "blackout" ? blackoutColor : color,
-          strokeWidth,
-        };
+        initial =
+          redactShape === "brush"
+            ? {
+                id,
+                type: activeTool,
+                shape: "brush",
+                x: pt.x,
+                y: pt.y,
+                width: 0,
+                height: 0,
+                points: [pt],
+                brushSize: redactBrushSize,
+                strength: blurStrength,
+                color: activeTool === "blackout" ? blackoutColor : color,
+                strokeWidth,
+              }
+            : {
+                id,
+                type: activeTool,
+                shape: "rect",
+                x: pt.x,
+                y: pt.y,
+                width: 0,
+                height: 0,
+                strength: blurStrength,
+                color: activeTool === "blackout" ? blackoutColor : color,
+                strokeWidth,
+              };
         break;
       case "spotlight":
         initial = {
@@ -1550,14 +1726,27 @@ export function EditorWindow({
   };
 
   const handleViewportMouseMove = (e: React.MouseEvent) => {
+    const drag = dragRef.current;
+    if (
+      !drag &&
+      (e.target as HTMLElement | null)?.closest('[data-options-bar="true"]')
+    ) {
+      hideBrushCursor();
+      if (viewportRef.current) viewportRef.current.style.cursor = "default";
+      return;
+    }
+
     sampleColorAtClient(e.clientX, e.clientY);
 
-    const drag = dragRef.current;
     const pt = clientToImagePoint(e.clientX, e.clientY);
 
     if (!drag) {
-      updateHoverCursor(pt);
+      updateHoverCursor(pt, { x: e.clientX, y: e.clientY });
       return;
+    }
+
+    if (drag.kind === "draw" && isRedactBrushActive) {
+      syncBrushCursor(e.clientX, e.clientY, true);
     }
 
     if (drag.kind === "pan" && drag.origPan) {
@@ -1649,12 +1838,38 @@ export function EditorWindow({
             }
             return { ...curr, end };
           }
-          case "rect":
-          case "ellipse":
           case "blur":
           case "pixelate":
           case "blackout":
+          case "rect":
+          case "ellipse":
           case "spotlight": {
+            if (isBrushRedact(curr)) {
+              // Shift draws a straight horizontal/vertical/45° smear across a text line
+              if (e.shiftKey) {
+                const dx = pt.x - drag.startImg.x;
+                const dy = pt.y - drag.startImg.y;
+                const angle =
+                  Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) *
+                  (Math.PI / 4);
+                const dist = Math.hypot(dx, dy);
+                return {
+                  ...curr,
+                  points: [
+                    drag.startImg,
+                    {
+                      x: drag.startImg.x + Math.cos(angle) * dist,
+                      y: drag.startImg.y + Math.sin(angle) * dist,
+                    },
+                  ],
+                };
+              }
+              const last = curr.points[curr.points.length - 1];
+              if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1.5) {
+                return curr;
+              }
+              return { ...curr, points: [...curr.points, pt] };
+            }
             let dx = pt.x - drag.startImg.x;
             let dy = pt.y - drag.startImg.y;
             if (e.shiftKey) {
@@ -1737,39 +1952,46 @@ export function EditorWindow({
 
     if (drag.kind === "draw" && draftAnn) {
       const normalized = normalizeAnnotation(draftAnn);
+      const pathLength = (pts: Point[]) => {
+        let len = 0;
+        for (let i = 1; i < pts.length; i++) {
+          len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        }
+        return len;
+      };
       const meaningful =
         normalized.type === "pen"
-          ? normalized.points.length >= 2 &&
-            Math.hypot(
-              normalized.points[normalized.points.length - 1].x -
-                normalized.points[0].x,
-              normalized.points[normalized.points.length - 1].y -
-                normalized.points[0].y,
-            ) > 2
-          : normalized.type === "arrow" ||
-              normalized.type === "line" ||
-              normalized.type === "ruler"
-            ? Math.hypot(
-                normalized.end.x - normalized.start.x,
-                normalized.end.y - normalized.start.y,
-              ) > 4
-            : normalized.type === "rect" ||
-                normalized.type === "ellipse" ||
-                normalized.type === "blur" ||
-                normalized.type === "pixelate" ||
-                normalized.type === "blackout" ||
-                normalized.type === "spotlight"
-              ? Math.abs(normalized.width) > 4 &&
-                Math.abs(normalized.height) > 4
-              : true;
+          ? normalized.points.length >= 2 && pathLength(normalized.points) > 2
+          : isBrushRedact(normalized)
+            ? normalized.points.length >= 2 && pathLength(normalized.points) > 2
+            : normalized.type === "arrow" ||
+                normalized.type === "line" ||
+                normalized.type === "ruler"
+              ? Math.hypot(
+                  normalized.end.x - normalized.start.x,
+                  normalized.end.y - normalized.start.y,
+                ) > 4
+              : normalized.type === "rect" ||
+                  normalized.type === "ellipse" ||
+                  normalized.type === "blur" ||
+                  normalized.type === "pixelate" ||
+                  normalized.type === "blackout" ||
+                  normalized.type === "spotlight"
+                ? Math.abs(normalized.width) > 4 &&
+                  Math.abs(normalized.height) > 4
+                : true;
 
       if (meaningful) {
         commitAnnotations([...annotations, normalized]);
-        // Auto-select newly created shape/arrow/redact so user can immediately adjust handles or style
+        // Auto-select newly created annotation so user can immediately adjust style/handles
         // (keep Pen unselected so freehand sketching stays fluid)
         if (normalized.type !== "pen") {
           setSelectedId(normalized.id);
         }
+      } else {
+        // Plain click without dragging: select any existing annotation underneath (works in in-place mode too)
+        const hit = hitTestAnnotation(annotations, drag.startImg, scaleFactor, zoom);
+        setSelectedId(hit?.id ?? null);
       }
       setDraftAnn(null);
     }
@@ -1838,6 +2060,10 @@ export function EditorWindow({
       onTextStyleChange={handleTextStyleChange}
       blurStrength={blurStrength}
       onBlurStrengthChange={handleBlurStrengthChange}
+      redactShape={redactShape}
+      onRedactShapeChange={handleRedactShapeChange}
+      redactBrushSize={redactBrushSize}
+      onRedactBrushSizeChange={handleRedactBrushSizeChange}
       spotlightOpacity={spotlightOpacity}
       onSpotlightOpacityChange={handleSpotlightOpacityChange}
       shapeFillStyle={shapeFillStyle}
@@ -2037,7 +2263,7 @@ export function EditorWindow({
       inplace.toolbar_side === "below" ? roomBelow : !roomAbove && roomBelow;
     const optionsStyle: React.CSSProperties = {
       left: tb.x,
-      maxWidth: tb.width,
+      maxWidth: Math.min(inplace.view_width - 16, Math.max(tb.width, 560)),
       top: optionsBelow ? tb.y + tb.height + INPLACE_OPTIONS_GAP : tb.y - INPLACE_OPTIONS_GAP,
       // `translate` (not `transform`): the pop-in animation owns `transform`.
       translate: optionsBelow ? undefined : "0 -100%",
@@ -2061,7 +2287,10 @@ export function EditorWindow({
           onDoubleClick={handleViewportDoubleClick}
           onMouseMove={handleViewportMouseMove}
           onMouseUp={handleViewportMouseUp}
-          onMouseLeave={handleViewportMouseUp}
+          onMouseLeave={() => {
+            hideBrushCursor();
+            handleViewportMouseUp();
+          }}
           className="absolute inset-0"
         >
           {stage}
@@ -2076,12 +2305,20 @@ export function EditorWindow({
           </div>
         </div>
 
+        {/* Live circular brush cursor preview (zero React re-renders) */}
+        <div
+          ref={brushCursorRef}
+          style={{ opacity: 0 }}
+          className="pointer-events-none fixed left-0 top-0 z-50 rounded-full border border-white/95 shadow-[0_0_0_1px_rgba(0,0,0,0.45),inset_0_0_0_1px_rgba(0,0,0,0.35)]"
+        />
+
         {renderToolOptions(optionsStyle)}
 
         <InplaceToolbar
           left={tb.x}
           top={tb.y}
           activeTool={textDraft ? "text" : activeTool}
+          lastRedactMode={lastRedactMode}
           canUndo={undoStack.length > 0}
           canRedo={redoStack.length > 0}
           tooltipSide={tooltipSide}
@@ -2098,6 +2335,7 @@ export function EditorWindow({
     <div className="flex h-full w-full flex-col bg-white text-[#141416]">
       <EditorToolbar
         activeTool={activeTool}
+        lastRedactMode={lastRedactMode}
         onSelectTool={selectTool}
         onCopy={() => void handleCopy()}
         onSave={() => void handleSave()}
@@ -2136,12 +2374,22 @@ export function EditorWindow({
         onDoubleClick={handleViewportDoubleClick}
         onMouseMove={handleViewportMouseMove}
         onMouseUp={handleViewportMouseUp}
-        onMouseLeave={handleViewportMouseUp}
+        onMouseLeave={() => {
+          hideBrushCursor();
+          handleViewportMouseUp();
+        }}
         className="checkerboard-bg relative flex flex-1 select-none items-center justify-center overflow-hidden"
       >
         {renderToolOptions()}
 
         {stage}
+
+        {/* Live circular brush cursor preview (zero React re-renders) */}
+        <div
+          ref={brushCursorRef}
+          style={{ opacity: 0 }}
+          className="pointer-events-none fixed left-0 top-0 z-50 rounded-full border border-white/95 shadow-[0_0_0_1px_rgba(0,0,0,0.45),inset_0_0_0_1px_rgba(0,0,0,0.35)]"
+        />
 
         {/* Minimal Frosted Toast */}
         {toast && (

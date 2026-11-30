@@ -757,7 +757,7 @@ const TB_DIVIDER: ToolbarItem = ToolbarItem {
     shortcut: "",
 };
 
-const TOOLBAR_ITEMS: [ToolbarItem; 20] = [
+const TOOLBAR_ITEMS: [ToolbarItem; 19] = [
     tb(ToolbarAction::Tool("rect"), "rectangle", "Rectangle", "S"),
     tb(ToolbarAction::Tool("ellipse"), "circle", "Ellipse", "O"),
     tb(ToolbarAction::Tool("arrow"), "arrow.up.right", "Arrow", "A"),
@@ -770,12 +770,11 @@ const TOOLBAR_ITEMS: [ToolbarItem; 20] = [
     ),
     tb(ToolbarAction::Tool("text"), "textformat", "Text", "T"),
     tb(
-        ToolbarAction::Tool("pixelate"),
+        ToolbarAction::Tool("blur"),
         "checkerboard.rectangle",
-        "Mosaic",
-        "X",
+        "Blur / Mosaic",
+        "B",
     ),
-    tb(ToolbarAction::Tool("blur"), "drop", "Blur", "B"),
     tb(
         ToolbarAction::Tool("counter"),
         "1.circle",
@@ -960,10 +959,27 @@ fn hit_test_action_bar(placement: ActionBarPlacement, x: f64, y: f64) -> Option<
 
 /// Maps a plain (no modifier) key to an annotation tool, mirroring the web editor shortcuts.
 fn tool_for_shortcut_key(ch: &str) -> Option<&'static str> {
+    if ch.eq_ignore_ascii_case("x") {
+        return Some("pixelate");
+    }
+    if ch.eq_ignore_ascii_case("k") {
+        return Some("blackout");
+    }
     TOOLBAR_ITEMS.iter().find_map(|item| match item.action {
         Some(ToolbarAction::Tool(tool)) if item.shortcut.eq_ignore_ascii_case(ch) => Some(tool),
         _ => None,
     })
+}
+
+/// Returns the toolbar button index that represents `tool` (redaction modes share the Blur/Mosaic button).
+fn toolbar_idx_for_tool(tool: &str) -> Option<usize> {
+    let key = match tool {
+        "pixelate" | "blackout" => "blur",
+        other => other,
+    };
+    TOOLBAR_ITEMS
+        .iter()
+        .position(|i| matches!(i.action, Some(ToolbarAction::Tool(t)) if t == key))
 }
 
 fn find_window_at(windows: &[WindowRect], mx: f64, my: f64) -> Option<WindowRect> {
@@ -2502,11 +2518,8 @@ impl OverlayController {
                         .map(|s| s.to_string())
                         .unwrap_or_default();
                     if let Some(tool) = tool_for_shortcut_key(&ch) {
-                        if let Some(idx) = TOOLBAR_ITEMS
-                            .iter()
-                            .position(|i| i.action == Some(ToolbarAction::Tool(tool)))
-                        {
-                            self.begin_inplace_edit(idx);
+                        if let Some(idx) = toolbar_idx_for_tool(tool) {
+                            self.begin_inplace_edit_with_tool(idx, tool);
                             return true;
                         }
                     }
@@ -2585,13 +2598,17 @@ impl OverlayController {
     /// stays visible (with the chosen tool highlighted) until the webview has painted the
     /// identical toolbar on top of it, so the transition never shows an empty frame.
     fn begin_inplace_edit(&mut self, tool_idx: usize) {
-        if self.inplace.is_some() || self.drag.is_some() || self.mode != CaptureMode::Unified {
-            return;
-        }
         let Some(ToolbarAction::Tool(tool)) = TOOLBAR_ITEMS.get(tool_idx).and_then(|i| i.action)
         else {
             return;
         };
+        self.begin_inplace_edit_with_tool(tool_idx, tool);
+    }
+
+    fn begin_inplace_edit_with_tool(&mut self, tool_idx: usize, tool: &'static str) {
+        if self.inplace.is_some() || self.drag.is_some() || self.mode != CaptureMode::Unified {
+            return;
+        }
         let Some(sel) = self.selection.clone() else {
             return;
         };
@@ -4040,7 +4057,7 @@ mod tests {
     #[test]
     fn toolbar_width_matches_web_layout() {
         // Mirrors `TOOLBAR_WIDTH` in src/components/editor/inplaceToolbarLayout.ts.
-        assert_eq!(toolbar_width(), 579.0);
+        assert_eq!(toolbar_width(), 547.0);
         let xs = toolbar_item_xs();
         assert_eq!(xs[0], TOOLBAR_PAD);
         assert_eq!(xs[1], TOOLBAR_PAD + TOOLBAR_BTN + TOOLBAR_GAP);
@@ -4128,9 +4145,19 @@ mod tests {
     fn tool_shortcuts_follow_editor_keys() {
         assert_eq!(tool_for_shortcut_key("s"), Some("rect"));
         assert_eq!(tool_for_shortcut_key("A"), Some("arrow"));
+        assert_eq!(tool_for_shortcut_key("b"), Some("blur"));
         assert_eq!(tool_for_shortcut_key("x"), Some("pixelate"));
+        assert_eq!(tool_for_shortcut_key("k"), Some("blackout"));
         assert_eq!(tool_for_shortcut_key("n"), Some("counter"));
         assert_eq!(tool_for_shortcut_key("z"), None);
+        assert_eq!(
+            toolbar_idx_for_tool("pixelate"),
+            toolbar_idx_for_tool("blur")
+        );
+        assert_eq!(
+            toolbar_idx_for_tool("blackout"),
+            toolbar_idx_for_tool("blur")
+        );
         assert!(!toolbar_item_enabled(ToolbarAction::Undo));
         assert!(toolbar_item_enabled(ToolbarAction::Scroll));
     }

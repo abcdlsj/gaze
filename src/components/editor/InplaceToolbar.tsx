@@ -6,7 +6,6 @@ import {
   Check,
   Circle,
   Download,
-  Droplet,
   Pencil,
   Pin,
   Redo2,
@@ -15,7 +14,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import type { EditorTool, InplaceAction } from "../../types";
+import type { EditorTool, InplaceAction, RedactMode } from "../../types";
 import { Tooltip } from "../ui/Tooltip";
 import {
   MosaicBlurIcon,
@@ -45,8 +44,7 @@ const TOOL_ICONS: Partial<Record<EditorTool, ReactNode>> = {
   line: <Slash className={iconCls} />,
   pen: <Pencil className={iconCls} />,
   text: <CaseSensitive className={iconCls} />,
-  pixelate: <MosaicBlurIcon className={iconCls} />,
-  blur: <Droplet className={iconCls} />,
+  blur: <MosaicBlurIcon className={iconCls} />,
   counter: <StepCounterIcon className={iconCls} />,
 };
 
@@ -55,6 +53,7 @@ interface Props {
   left: number;
   top: number;
   activeTool: EditorTool;
+  lastRedactMode: RedactMode;
   canUndo: boolean;
   canRedo: boolean;
   tooltipSide: "top" | "bottom";
@@ -68,10 +67,12 @@ interface Props {
 function isToolItemActive(item: InplaceToolbarItem, activeTool: EditorTool) {
   if (item.kind !== "tool") return false;
   if (item.tool === activeTool) return true;
-  // The mosaic button also stands for the other redaction modes offered in its options row.
+  // The unified Blur / Mosaic button represents all redaction modes in its options row.
   return (
-    item.tool === "pixelate" &&
-    (activeTool === "blackout" || activeTool === "spotlight")
+    item.tool === "blur" &&
+    (activeTool === "pixelate" ||
+      activeTool === "blackout" ||
+      activeTool === "spotlight")
   );
 }
 
@@ -79,6 +80,7 @@ export function InplaceToolbar({
   left,
   top,
   activeTool,
+  lastRedactMode,
   canUndo,
   canRedo,
   tooltipSide,
@@ -126,7 +128,10 @@ export function InplaceToolbar({
           case "tool":
             icon = TOOL_ICONS[item.tool];
             active = isToolItemActive(item, activeTool);
-            onClick = () => onSelectTool(item.tool);
+            onClick = () => {
+              if (active) return;
+              onSelectTool(item.tool === "blur" ? lastRedactMode : item.tool);
+            };
             break;
           case "undo":
             icon = <Undo2 className={iconCls} />;
