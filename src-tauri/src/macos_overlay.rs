@@ -1308,8 +1308,9 @@ struct InplaceHandoff {
 }
 
 /// Window label of the in-place editor webview for one overlay session.
-pub fn inplace_label(seq: u64) -> String {
-    format!("inplace-{seq}")
+/// Label of the single reusable hidden in-place editor webview.
+pub fn inplace_label() -> &'static str {
+    crate::windows::LABEL_INPLACE
 }
 
 #[derive(Clone)]
@@ -1822,8 +1823,15 @@ impl OverlayController {
         self.toast_text = None;
         if let Some(prev) = self.inplace.take() {
             if let Some(win) = self.app.get_webview_window(&prev.label) {
-                let _ = win.destroy();
+                if let Ok(ptr) = win.ns_window() {
+                    let ns_win = unsafe { &*(ptr as *const NSWindow) };
+                    ns_win.orderOut(None);
+                }
             }
+            use tauri::Emitter;
+            let _ = self
+                .app
+                .emit_to(prev.label.as_str(), "inplace-reset", Option::<String>::None);
         }
 
         // Reconcile panel pool with current display list (reusing existing panels for zero alloc).
@@ -1934,30 +1942,24 @@ impl OverlayController {
         clear_hud_snapshot();
         self.remove_key_monitors();
 
-        // The in-place editor webview is hidden together with the panels. If it owns an edit
-        // session it still has to export the annotated image, so it destroys itself through
-        // `inplace_finish`; the timer below only cleans up if that never arrives.
+        // Hide the reusable in-place editor webview together with the panels, keeping the
+        // WKWebView warm for the next capture. If an edit session owns an in-flight export it
+        // will reset itself in `inplace_finish`; otherwise clear any stale state immediately.
         let inplace = self.inplace.take();
-        let label = inplace
+        let label: &str = inplace
             .as_ref()
-            .map(|h| h.label.clone())
-            .unwrap_or_else(|| inplace_label(self.seq));
-        if let Some(win) = self.app.get_webview_window(&label) {
+            .map_or(inplace_label(), |h| h.label.as_str());
+        if let Some(win) = self.app.get_webview_window(label) {
             if let Ok(ptr) = win.ns_window() {
                 let ns_win = unsafe { &*(ptr as *const NSWindow) };
                 ns_win.orderOut(None);
             }
-            if inplace.is_some() {
-                let app = self.app.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(10));
-                    if let Some(win) = app.get_webview_window(&label) {
-                        let _ = win.destroy();
-                    }
-                });
-            } else {
-                let _ = win.destroy();
-            }
+        }
+        if inplace.is_none() {
+            use tauri::Emitter;
+            let _ = self
+                .app
+                .emit_to(label, "inplace-reset", Option::<String>::None);
         }
 
         CATransaction::begin();
@@ -2623,7 +2625,7 @@ impl OverlayController {
         };
         let pixel_buffer = dp.pixel_buffer.clone();
         let info = dp.info.clone();
-        let label = inplace_label(self.seq);
+        let label = inplace_label().to_string();
 
         self.inplace = Some(InplaceHandoff {
             display_idx: sel.display_idx,
@@ -2720,7 +2722,7 @@ impl OverlayController {
                 .unwrap_or(false);
                 if timed_out {
                     eprintln!("[gaze] in-place editor did not become ready; opening the editor");
-                    crate::inplace_fallback_to_editor(&app_main, &inplace_label(seq));
+                    crate::inplace_fallback_to_editor(&app_main, inplace_label());
                 }
             });
         });
@@ -2761,7 +2763,10 @@ impl OverlayController {
         let matches = self.active && self.inplace.as_ref().is_some_and(|h| h.label == label);
         if !matches {
             if let Some(win) = self.app.get_webview_window(label) {
-                let _ = win.destroy();
+                if let Ok(ptr) = win.ns_window() {
+                    let ns_win = unsafe { &*(ptr as *const NSWindow) };
+                    ns_win.orderOut(None);
+                }
             }
             return;
         }
@@ -3621,10 +3626,27 @@ fn draw_loupe_hud(display_idx: usize, bounds: NSRect) {
     card_path.stroke();
 }
 
+thread_local! {
+    static SF_SYMBOL_CACHE: RefCell<HashMap<String, Retained<NSImage>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn cached_sf_symbol(symbol_name: &str) -> Option<Retained<NSImage>> {
+    SF_SYMBOL_CACHE.with(|cache| {
+        if let Some(img) = cache.borrow().get(symbol_name) {
+            return Some(img.clone());
+        }
+        let name = NSString::from_str(symbol_name);
+        let img = NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)?;
+        cache
+            .borrow_mut()
+            .insert(symbol_name.to_string(), img.clone());
+        Some(img)
+    })
+}
+
 fn draw_sf_symbol(symbol_name: &str, rect: NSRect, point_size: f64, color: &NSColor) {
-    let name = NSString::from_str(symbol_name);
-    let Some(base_img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)
-    else {
+    let Some(base_img) = cached_sf_symbol(symbol_name) else {
         return;
     };
     let size_cfg = NSImageSymbolConfiguration::configurationWithPointSize_weight_scale(
@@ -3848,7 +3870,7 @@ fn draw_banner_hud(_display_idx: usize, bounds: NSRect) {
 
 fn has_other_visible_window_on_different_space(app: &AppHandle) -> bool {
     for (label, w) in app.webview_windows() {
-        if label == crate::windows::LABEL_OVERLAY || label.starts_with("inplace-") {
+        if label == crate::windows::LABEL_OVERLAY || label == crate::windows::LABEL_INPLACE {
             continue;
         }
         if let Ok(ptr) = w.ns_window() {
@@ -3863,7 +3885,7 @@ fn has_other_visible_window_on_different_space(app: &AppHandle) -> bool {
 
 fn has_any_other_visible_window(app: &AppHandle) -> bool {
     for (label, w) in app.webview_windows() {
-        if label == crate::windows::LABEL_OVERLAY {
+        if label == crate::windows::LABEL_OVERLAY || label == crate::windows::LABEL_INPLACE {
             continue;
         }
         if let Ok(ptr) = w.ns_window() {
@@ -3905,6 +3927,43 @@ pub fn install_space_change_observer(app: &AppHandle) {
 // ============================================================================
 // Public Entrypoints called from lib.rs / windows.rs
 // ============================================================================
+
+/// Pre-allocates hidden native overlay panels and warms the SF Symbol icon cache
+/// right after startup so the very first F1 capture skips all AppKit/CALayer cold setup.
+/// Returns the main display bounds so the caller can also pre-warm the in-place WebView.
+pub fn prewarm_native_overlay(app: &AppHandle) -> Option<crate::capture::MonitorBounds> {
+    let displays = enumerate_active_displays().ok()?;
+    let main_bounds = displays
+        .iter()
+        .find(|d| d.is_main)
+        .or_else(|| displays.first())
+        .map(|d| d.bounds());
+
+    let app_main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        for item in &TOOLBAR_ITEMS {
+            if !item.symbol.is_empty() {
+                let _ = cached_sf_symbol(item.symbol);
+            }
+        }
+        OVERLAY_CTRL.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let ctrl = borrow.get_or_insert_with(|| OverlayController::new(app_main.clone()));
+            if ctrl.active || !ctrl.panels.is_empty() {
+                return;
+            }
+            for (idx, disp) in displays.into_iter().enumerate() {
+                let dp = DisplayPanel::create(mtm, idx, disp);
+                ctrl.panels.push(dp);
+            }
+        });
+    });
+
+    main_bounds
+}
 
 /// Captures ALL active displays in parallel (~15-25ms) and presents 100% native
 /// GPU-accelerated `NSPanel` overlays simultaneously across every monitor.
@@ -3993,15 +4052,13 @@ pub fn start_native_overlay(app: &AppHandle, seq: u64, mode: &str) -> Result<(),
     })
     .map_err(|e| format!("Failed to present native overlay: {e}"))?;
 
-    // Start the in-place editor webview while the user is still dragging a selection, so
-    // picking an annotation tool does not wait for WKWebView to boot. It stays hidden and is
-    // destroyed with the overlay if it is never used.
+    // Ensure the reusable in-place editor webview exists (normally already pre-warmed at startup).
     if capture_mode == CaptureMode::Unified {
         if let Some(bounds) = prewarm_bounds {
             let app_prewarm = app.clone();
             std::thread::spawn(move || {
                 if let Err(err) =
-                    crate::windows::ensure_inplace_editor(&app_prewarm, &inplace_label(seq), bounds)
+                    crate::windows::ensure_inplace_editor(&app_prewarm, inplace_label(), bounds)
                 {
                     eprintln!("[gaze] in-place editor prewarm failed: {err}");
                 }

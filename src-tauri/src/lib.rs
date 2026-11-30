@@ -1044,11 +1044,13 @@ pub fn begin_inplace_session(
 /// Opens the standalone editor for an in-place session that never became ready.
 #[cfg(target_os = "macos")]
 pub fn inplace_fallback_to_editor(app: &AppHandle, label: &str) {
+    use tauri::Emitter;
     let state = app.state::<Arc<AppState>>();
-    let session = take_inplace_session(&state, label);
+    let session = take_inplace_session(&state, label, None);
     if let Some(win) = app.get_webview_window(label) {
-        let _ = win.destroy();
+        let _ = win.hide();
     }
+    let _ = app.emit_to(label, "inplace-reset", Option::<String>::None);
     let Some(session) = session else {
         return;
     };
@@ -1072,9 +1074,16 @@ pub fn inplace_fallback_to_editor(app: &AppHandle, label: &str) {
     }
 }
 
-fn take_inplace_session(state: &AppState, label: &str) -> Option<InplaceSession> {
+fn take_inplace_session(
+    state: &AppState,
+    label: &str,
+    capture_id: Option<&str>,
+) -> Option<InplaceSession> {
     let mut slot = state.inplace.lock();
-    if slot.as_ref().is_some_and(|s| s.label == label) {
+    let matches = slot
+        .as_ref()
+        .is_some_and(|s| s.label == label && capture_id.is_none_or(|cid| s.capture_id == cid));
+    if matches {
         slot.take()
     } else {
         None
@@ -1115,7 +1124,19 @@ fn get_inplace_session(
 }
 
 #[tauri::command]
-fn inplace_ready(window: tauri::WebviewWindow) {
+fn inplace_ready(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<AppState>>,
+    capture_id: String,
+) {
+    let matches = state
+        .inplace
+        .lock()
+        .as_ref()
+        .is_some_and(|s| s.label == window.label() && s.capture_id == capture_id);
+    if !matches {
+        return;
+    }
     #[cfg(target_os = "macos")]
     macos_overlay::inplace_editor_ready(window.app_handle(), window.label().to_string());
     #[cfg(not(target_os = "macos"))]
@@ -1140,15 +1161,19 @@ fn inplace_hide(window: tauri::WebviewWindow, action: String) {
 
 /// Completes an in-place edit. `png_base64` carries the annotated export; when it is absent
 /// (no annotations) the untouched crop stored at session start is used.
+/// Keeps the pre-warmed webview alive (hidden and reset) so subsequent captures stay instant.
 #[tauri::command]
 fn inplace_finish(
     window: tauri::WebviewWindow,
     state: State<'_, Arc<AppState>>,
     action: String,
     png_base64: Option<String>,
+    capture_id: String,
 ) -> Result<(), String> {
+    use tauri::Emitter;
     let app = window.app_handle().clone();
-    let session = take_inplace_session(&state, window.label());
+    let label = window.label().to_string();
+    let session = take_inplace_session(&state, &label, Some(&capture_id));
     let result = (|| -> Result<(), String> {
         if action == "cancel" {
             return Ok(());
@@ -1193,7 +1218,7 @@ fn inplace_finish(
             other => Err(format!("Unknown in-place action '{other}'")),
         }
     })();
-    let _ = window.destroy();
+    let _ = app.emit_to(label.as_str(), "inplace-reset", Some(capture_id));
     if let Err(err) = &result {
         eprintln!("[gaze] in-place action '{action}' failed: {err}");
     }

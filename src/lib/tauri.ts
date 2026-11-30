@@ -243,8 +243,8 @@ export async function getInplaceSession(): Promise<InplaceSession | null> {
 }
 
 /** Tells the native overlay the in-place editor has painted and can be shown. */
-export async function inplaceReady(): Promise<void> {
-  return invoke("inplace_ready");
+export async function inplaceReady(captureId: string): Promise<void> {
+  return invoke("inplace_ready", { captureId });
 }
 
 /** Hides the capture overlay and the in-place editor right away. */
@@ -254,14 +254,15 @@ export async function inplaceHide(action: InplaceAction): Promise<void> {
 
 /**
  * Completes the in-place edit. Pass the annotated PNG, or `null` to use the untouched crop.
- * The editor window is destroyed afterwards.
+ * Resets the reusable in-place webview so the next capture opens with zero WebKit cold start.
  */
 export async function inplaceFinish(
   action: InplaceAction,
   pngBytes: Uint8Array | null,
+  captureId: string,
 ): Promise<void> {
   const pngBase64 = pngBytes ? await uint8ToBase64(pngBytes) : null;
-  return invoke("inplace_finish", { action, pngBase64 });
+  return invoke("inplace_finish", { action, pngBase64, captureId });
 }
 
 export async function setPreferencesTab(tab: string): Promise<void> {

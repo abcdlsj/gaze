@@ -192,9 +192,9 @@ impl UpdateManager {
         let updates_cache = cache_dir.join("updates");
 
         // Consume any pending handoff file once on startup so a broken restore
-        // can never cause a crash loop.
+        // can never cause a crash loop. Stale staging cleanup runs off the startup
+        // critical path in `start_background`.
         let startup_handoff = consume_handoff_file(&handoff_path);
-        cleanup_stale_staging(&updates_cache);
 
         Self {
             current_raw: raw_ver,
@@ -281,6 +281,7 @@ impl UpdateManager {
         std::thread::Builder::new()
             .name("gaze-updater".to_string())
             .spawn(move || {
+                cleanup_stale_staging(&mgr.cache_dir);
                 std::thread::sleep(INITIAL_CHECK_DELAY);
                 loop {
                     let _ = mgr.check_sync(&app, false);

@@ -16,15 +16,34 @@ use tauri::{PhysicalPosition, PhysicalSize};
 
 pub const LABEL_PREFERENCES: &str = "preferences";
 pub const LABEL_OVERLAY: &str = "overlay";
+pub const LABEL_INPLACE: &str = "inplace";
 pub const LABEL_THUMBNAIL: &str = "thumbnail";
 pub const LABEL_SCROLL_HUD: &str = "scroll-hud";
 
 pub fn prewarm_overlay(app: &AppHandle) {
-    // On macOS the capture overlay is 100% native AppKit/CoreAnimation (NSPanel + CALayer),
-    // so we never spawn or keep an idle WKWebView process for captures.
+    // On macOS, let the tray icon and global hotkeys finish registering first, then
+    // warm the native overlay panel pool + SF Symbol cache and a single reusable hidden
+    // in-place WebView (which also warms the shared macOS WebKit XPC process pool so
+    // Preferences, Editor, Pin, and first-capture annotation all open instantaneously).
     #[cfg(target_os = "macos")]
     {
-        let _ = app;
+        let app_clone = app.clone();
+        std::thread::Builder::new()
+            .name("gaze-prewarm".to_string())
+            .spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                let bounds = crate::macos_overlay::prewarm_native_overlay(&app_clone);
+                let init_bounds = bounds.unwrap_or(MonitorBounds {
+                    x: 0,
+                    y: 0,
+                    width: 1440,
+                    height: 900,
+                });
+                if let Err(err) = ensure_inplace_editor(&app_clone, LABEL_INPLACE, init_bounds) {
+                    eprintln!("[gaze] startup in-place webview prewarm failed: {err}");
+                }
+            })
+            .ok();
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -577,7 +596,7 @@ mod tests {
             LABEL_THUMBNAIL.to_string(),
             LABEL_SCROLL_HUD.to_string(),
             "pin-abc-1".to_string(),
-            "inplace-1".to_string(),
+            LABEL_INPLACE.to_string(),
         ];
         assert_eq!(select_reopen_window_label(&non_foreground), None);
         assert_eq!(select_reopen_window_label(&[]), None);

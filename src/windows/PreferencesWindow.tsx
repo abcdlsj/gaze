@@ -242,9 +242,7 @@ export function PreferencesWindow() {
       revealedRef.current = true;
       void resizePromise.finally(() => {
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            void revealWindow(true);
-          });
+          void revealWindow(true);
         });
       });
     }

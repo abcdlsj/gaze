@@ -370,12 +370,13 @@ export function EditorWindow({
       }
     }
 
-    // Reveal the hidden editor window only after the first composite frame is painted
+    // Reveal the hidden editor window on the next vsync after frame 1 is painted
     if (!revealedRef.current) {
       revealedRef.current = true;
-      setTimeout(() => {
-        void (inplace ? inplaceReady() : revealWindow(true));
-      }, 16);
+      const cid = inplace?.capture_id;
+      requestAnimationFrame(() => {
+        void (cid ? inplaceReady(cid) : revealWindow(true));
+      });
     }
   }, [
     sourceCanvas,
@@ -389,6 +390,24 @@ export function EditorWindow({
     zoom,
     textDraft?.editingId,
   ]);
+
+  // Release backing canvas pixel memory promptly on unmount (important for reusable in-place webview)
+  const latestSourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  latestSourceCanvasRef.current = sourceCanvas;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => {
+      compositePixelsRef.current = null;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      if (latestSourceCanvasRef.current) {
+        latestSourceCanvasRef.current.width = 0;
+        latestSourceCanvasRef.current.height = 0;
+      }
+    };
+  }, []);
 
   const pushHistoryEntry = useCallback(
     (entry: HistoryEntry) => {
@@ -896,11 +915,10 @@ export function EditorWindow({
             action !== "cancel" && annotations.length > 0
               ? await buildExportBytes()
               : null;
-          await inplaceFinish(action, bytes);
+          await inplaceFinish(action, bytes, inplace.capture_id);
         } catch (e) {
           console.error(`In-place ${action} failed:`, e);
-          // Never leave a hidden, orphaned editor window behind.
-          void getCurrentWindow().destroy();
+          void inplaceFinish("cancel", null, inplace.capture_id).catch(() => {});
         }
       })();
     },
