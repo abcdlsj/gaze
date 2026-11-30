@@ -28,40 +28,35 @@ export const MENU_ICON_CLS = "h-[14px] w-[14px] stroke-[1.75]";
 
 /** Active pill fill + crisp inner hairline ring shared by toolbars and options. */
 export const ACCENT_ACTIVE_CLS =
-  "bg-[#007AFF]/[0.11] text-[#0066D6] shadow-[inset_0_0_0_1px_rgba(0,122,255,0.2)]";
+  "bg-[#007AFF]/[0.12] text-[#0066D6] shadow-[inset_0_0_0_1px_rgba(0,122,255,0.22)]";
 
 export function toolbarIconBtnClass({
   active = false,
   disabled = false,
   accent = false,
-  variant = "editor",
+  destructiveHover = false,
 }: {
   active?: boolean;
   disabled?: boolean;
   accent?: boolean;
-  /**
-   * "editor" uses high-contrast ink on the solid white titlebar;
-   * "inplace" matches the muted ink of the native macOS capture overlay bar.
-   */
+  destructiveHover?: boolean;
+  /** Kept for call-site clarity; both toolbars now share uniform #1D1D1F primary ink. */
   variant?: "editor" | "inplace";
 }): string {
   const base = `flex ${TOOLBAR_BTN_SIZE_CLS} appearance-none items-center justify-center ${TOOLBAR_BTN_RADIUS_CLS} outline-none transition-all duration-100 focus:outline-none`;
   if (disabled) {
-    return `${base} cursor-default ${
-      variant === "inplace" ? "text-[#26262B]/30" : "text-[#27272A]/30"
-    }`;
+    return `${base} cursor-default text-[#1D1D1F]/[0.25]`;
   }
   if (active) {
     return `${base} cursor-pointer ${ACCENT_ACTIVE_CLS}`;
   }
   if (accent) {
-    return `${base} cursor-pointer text-[#0066D6] hover:bg-[#007AFF]/[0.08] active:scale-[0.95]`;
+    return `${base} cursor-pointer text-[#0066D6] hover:bg-[#007AFF]/[0.11] active:scale-[0.95]`;
   }
-  const idleInk =
-    variant === "inplace"
-      ? "text-[#42424A] hover:text-[#1C1C1F]"
-      : "text-[#27272A] hover:text-[#09090B]";
-  return `${base} cursor-pointer ${idleInk} hover:bg-black/[0.06] active:scale-[0.95]`;
+  if (destructiveHover) {
+    return `${base} cursor-pointer text-[#1D1D1F] hover:text-[#D70015] hover:bg-[#FF3B30]/[0.09] active:scale-[0.95]`;
+  }
+  return `${base} cursor-pointer text-[#1D1D1F] hover:text-black hover:bg-black/[0.07] active:scale-[0.95]`;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,7 +105,7 @@ export function optionsSegmentBtnClass(active: boolean, compact = false): string
   const base = `inline-flex h-[20px] appearance-none cursor-pointer items-center justify-center rounded-full ${padding} text-[11.5px] font-medium leading-none outline-none transition-all duration-100 focus:outline-none`;
   return active
     ? `${base} bg-white text-[#141416] shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_0.5px_rgba(0,0,0,0.04)]`
-    : `${base} text-[#52525B] hover:text-[#141416]`;
+    : `${base} text-[#3F3F46] hover:text-[#141416]`;
 }
 
 /** Standalone toggle pill (e.g. Frame On/Off, Shadow) — 24px tall. */
@@ -156,13 +151,13 @@ export function optionsCircleIconBtnClass({
   if (active) {
     return `${base} ${ACCENT_ACTIVE_CLS}`;
   }
-  return `${base} text-[#3F3F46] hover:bg-black/[0.06] hover:text-[#141416]`;
+  return `${base} text-[#1D1D1F] hover:bg-black/[0.07] hover:text-black`;
 }
 
 export const OPTIONS_ICON_CLS = "h-[14px] w-[14px] stroke-[1.75]";
 export const OPTIONS_ACTION_ICON_CLS = "h-[13px] w-[13px] stroke-[1.85]";
 
 export const OPTIONS_SLIDER_LABEL_CLS =
-  "inline-flex h-[24px] items-center gap-[8px] text-[11.5px] leading-none text-[#3F3F46]";
+  "inline-flex h-[24px] items-center gap-[8px] text-[11.5px] leading-none text-[#1D1D1F]";
 export const OPTIONS_SLIDER_VALUE_CLS =
   "text-right text-[11.5px] font-medium tabular-nums leading-none text-[#141416]";

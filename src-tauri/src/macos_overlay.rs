@@ -27,8 +27,8 @@ use objc2_core_graphics::{
     CGWindowImageOption, CGWindowListCopyWindowInfo, CGWindowListCreateImage, CGWindowListOption,
 };
 use objc2_foundation::{
-    ns_string, MainThreadMarker, NSActivityOptions, NSDictionary, NSNotification, NSNumber,
-    NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
+    ns_string, MainThreadMarker, NSActivityOptions, NSArray, NSDictionary, NSNotification,
+    NSNumber, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
 };
 use objc2_quartz_core::{
     kCAFillRuleEvenOdd, kCAGravityResize, CALayer, CAShapeLayer, CATransaction,
@@ -3654,7 +3654,11 @@ fn draw_sf_symbol(symbol_name: &str, rect: NSRect, point_size: f64, color: &NSCo
         unsafe { NSFontWeightMedium },
         NSImageSymbolScale::Medium,
     );
-    let color_cfg = NSImageSymbolConfiguration::configurationWithHierarchicalColor(color);
+    // Palette with identical primary/secondary/tertiary colors forces monochrome rendering
+    // across multi-layer SF Symbols (e.g. checkerboard.rectangle, 1.circle, square.and.arrow.down)
+    // instead of hierarchical mode dimming secondary layers to ~45% alpha.
+    let palette = NSArray::from_slice(&[color, color, color]);
+    let color_cfg = NSImageSymbolConfiguration::configurationWithPaletteColors(&palette);
     let cfg = size_cfg.configurationByApplyingConfiguration(&color_cfg);
     let img = base_img
         .imageWithSymbolConfiguration(&cfg)
@@ -3706,10 +3710,12 @@ fn draw_action_bar_hud(display_idx: usize, _bounds: NSRect) {
     pill_path.setLineWidth(1.0);
     pill_path.stroke();
 
-    let ink = NSColor::colorWithSRGBRed_green_blue_alpha(0.11, 0.11, 0.122, 1.0);
-    let icon_muted = NSColor::colorWithSRGBRed_green_blue_alpha(0.26, 0.26, 0.29, 1.0);
-    let icon_disabled = NSColor::colorWithSRGBRed_green_blue_alpha(0.15, 0.15, 0.17, 0.3);
+    // Uniform Apple primary label ink (#1D1D1F) across every enabled icon (matches toolbarSpec.ts).
+    let ink_hover = NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.0, 0.0, 1.0);
+    let ink_idle = NSColor::colorWithSRGBRed_green_blue_alpha(0.114, 0.114, 0.122, 1.0);
+    let icon_disabled = NSColor::colorWithSRGBRed_green_blue_alpha(0.114, 0.114, 0.122, 0.25);
     let accent = NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.40, 0.84, 1.0);
+    let destructive = NSColor::colorWithSRGBRed_green_blue_alpha(0.843, 0.0, 0.082, 1.0);
     let btn_top = py + (TOOLBAR_PILL_H - TOOLBAR_BTN) * 0.5;
     let xs = toolbar_item_xs();
 
@@ -3726,26 +3732,39 @@ fn draw_action_bar_hud(display_idx: usize, _bounds: NSRect) {
         let enabled = toolbar_item_enabled(action);
         let is_active = active_idx == Some(idx);
         let is_hovered = enabled && hovered_idx == Some(idx);
+        let is_done = action == ToolbarAction::Done;
+        let is_cancel = action == ToolbarAction::Cancel;
         let btn_rect = NSRect::new(
             NSPoint::new(x, btn_top),
             NSSize::new(TOOLBAR_BTN, TOOLBAR_BTN),
         );
         let btn_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(btn_rect, 7.0, 7.0);
         if is_active {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.478, 1.0, 0.11).setFill();
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.478, 1.0, 0.12).setFill();
             btn_path.fill();
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.478, 1.0, 0.22).setStroke();
+            btn_path.setLineWidth(1.0);
+            btn_path.stroke();
         } else if is_hovered {
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.0, 0.0, 0.06).setFill();
+            if is_done {
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.478, 1.0, 0.11).setFill();
+            } else if is_cancel {
+                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.231, 0.188, 0.09).setFill();
+            } else {
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.0, 0.0, 0.07).setFill();
+            }
             btn_path.fill();
         }
         let color = if !enabled {
             &icon_disabled
-        } else if is_active || action == ToolbarAction::Done {
+        } else if is_active || is_done {
             &accent
+        } else if is_hovered && is_cancel {
+            &destructive
         } else if is_hovered {
-            &ink
+            &ink_hover
         } else {
-            &icon_muted
+            &ink_idle
         };
         draw_sf_symbol(
             item.symbol,
@@ -3756,7 +3775,7 @@ fn draw_action_bar_hud(display_idx: usize, _bounds: NSRect) {
                 ),
                 NSSize::new(18.0, 18.0),
             ),
-            13.0,
+            13.5,
             color,
         );
     }

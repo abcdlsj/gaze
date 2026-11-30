@@ -579,7 +579,7 @@ export function ToolOptionsBar({
               {effectiveRedactShape === "rect" ? (
                 <span>Strength</span>
               ) : (
-                <SlidersHorizontal className="h-[13px] w-[13px] stroke-[1.8] text-[#52525B]" />
+                <SlidersHorizontal className="h-[13px] w-[13px] stroke-[1.8] text-[#1D1D1F]" />
               )}
               <input
                 type="range"

@@ -122,6 +122,7 @@ export function InplaceToolbar({
         let disabled = false;
         let active = false;
         let accent = false;
+        let destructiveHover = false;
         let onClick: () => void = () => {};
         let label = item.label;
         switch (item.kind) {
@@ -165,10 +166,11 @@ export function InplaceToolbar({
           }
           case "cancel":
             icon = <X className={iconCls} />;
+            destructiveHover = true;
             onClick = () => onAction("cancel");
             break;
           case "done":
-            icon = <Check className={iconCls} />;
+            icon = <Check className="h-[17px] w-[17px] stroke-[2.1]" />;
             accent = true;
             onClick = () => onAction("done");
             break;
@@ -206,6 +208,7 @@ export function InplaceToolbar({
                   active,
                   disabled,
                   accent,
+                  destructiveHover,
                   variant: "inplace",
                 })}
               >
