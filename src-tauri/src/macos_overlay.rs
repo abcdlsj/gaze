@@ -3665,12 +3665,25 @@ fn draw_sf_symbol(symbol_name: &str, rect: NSRect, point_size: f64, color: &NSCo
         .unwrap_or(base_img);
 
     let sz = img.size();
-    let draw_w = sz.width.min(rect.size.width);
-    let draw_h = sz.height.min(rect.size.height);
+    if sz.width <= 0.0 || sz.height <= 0.0 {
+        return;
+    }
+    let ar = img.alignmentRect();
+    let scale = (rect.size.width / sz.width)
+        .min(rect.size.height / sz.height)
+        .min(1.0);
+    let draw_w = sz.width * scale;
+    let draw_h = sz.height * scale;
+    // `alignmentRect` is in unflipped (bottom-up) image coordinates; align its optical
+    // center to the button center so symbols with asymmetric overhang (e.g. square.and.arrow.down,
+    // pin, arrow.up.and.down.text.horizontal) share one exact horizontal midline.
+    let opt_cx = (ar.origin.x + ar.size.width * 0.5) * scale;
+    let opt_cy = (sz.height - (ar.origin.y + ar.size.height * 0.5)) * scale;
+    let snap_half = |v: f64| (v * 2.0).round() * 0.5;
     let dst = NSRect::new(
         NSPoint::new(
-            rect.origin.x + (rect.size.width - draw_w) * 0.5,
-            rect.origin.y + (rect.size.height - draw_h) * 0.5,
+            snap_half(rect.origin.x + rect.size.width * 0.5 - opt_cx),
+            snap_half(rect.origin.y + rect.size.height * 0.5 - opt_cy),
         ),
         NSSize::new(draw_w, draw_h),
     );
@@ -3770,10 +3783,10 @@ fn draw_action_bar_hud(display_idx: usize, _bounds: NSRect) {
             item.symbol,
             NSRect::new(
                 NSPoint::new(
-                    x + (TOOLBAR_BTN - 18.0) * 0.5,
-                    btn_top + (TOOLBAR_BTN - 18.0) * 0.5,
+                    x + (TOOLBAR_BTN - 22.0) * 0.5,
+                    btn_top + (TOOLBAR_BTN - 20.0) * 0.5,
                 ),
-                NSSize::new(18.0, 18.0),
+                NSSize::new(22.0, 20.0),
             ),
             13.5,
             color,

@@ -181,7 +181,7 @@ export function InplaceToolbar({
         return (
           <div
             key={`${item.kind}-${idx}`}
-            className="absolute"
+            className="absolute flex items-center justify-center"
             // Children are laid out from the padding box, i.e. 1px inside the border, while
             // the native toolbar measures from the outer edge.
             style={{
