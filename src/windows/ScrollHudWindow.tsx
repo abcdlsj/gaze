@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AlertCircle, Square } from "lucide-react";
-import { stopScrollingCapture } from "../lib/tauri";
+import { revealWindow, stopScrollingCapture } from "../lib/tauri";
 import type { ScrollProgressEvent } from "../types";
 
 export function ScrollHudWindow() {
@@ -13,6 +13,13 @@ export function ScrollHudWindow() {
   });
 
   useEffect(() => {
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        void revealWindow(false);
+      });
+    });
+
     const unlistenPromise = listen<ScrollProgressEvent>(
       "scroll-progress",
       (event) => {
@@ -29,6 +36,8 @@ export function ScrollHudWindow() {
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
       void unlistenPromise.then((u) => u());
       window.removeEventListener("keydown", onKeyDown);
     };
@@ -51,7 +60,7 @@ export function ScrollHudWindow() {
   return (
     <div
       data-tauri-drag-region
-      className="flex h-full w-full items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white/94 px-4 shadow-[0_12px_32px_rgba(0,0,0,0.16)] backdrop-blur-xl"
+      className="flex h-full w-full items-center justify-between gap-3 rounded-2xl border border-black/[0.08] bg-white/94 px-4 backdrop-blur-xl"
     >
       <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-2.5">
         {isError ? (

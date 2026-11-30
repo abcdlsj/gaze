@@ -27,9 +27,11 @@ export function ThumbnailWindow({ captureId }: { captureId: string }) {
   const triggerReveal = () => {
     if (revealedRef.current) return;
     revealedRef.current = true;
-    setTimeout(() => {
-      void revealWindow(false);
-    }, 16);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        void revealWindow(false);
+      });
+    });
   };
 
   useEffect(() => {

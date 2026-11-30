@@ -452,7 +452,7 @@ fn reveal_window(window: tauri::WebviewWindow, focus: bool) {
     if focus {
         windows::activate_and_focus_window(&window, Some(90));
     } else {
-        let _ = window.show();
+        windows::show_window_without_focus(&window);
     }
 }
 
@@ -1385,7 +1385,7 @@ fn updater_take_handoff(state: State<'_, Arc<AppState>>) -> Option<updater::Upda
 pub fn run() {
     let app_state = Arc::new(AppState::new());
 
-    let app = tauri::Builder::default()
+    let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -1394,6 +1394,12 @@ pub fn run() {
         ))
         .manage(app_state.clone())
         .on_window_event(|window, event| {
+            // Recompute native shadow shape whenever a frameless pinned window resizes.
+            #[cfg(target_os = "macos")]
+            if window.label().starts_with("pin-") && matches!(event, tauri::WindowEvent::Resized(_))
+            {
+                macos_window::invalidate_window_shadow(window);
+            }
             // If Preferences closes while recording a hotkey, never leave global hotkeys suspended.
             if window.label() == windows::LABEL_PREFERENCES
                 && matches!(
@@ -1411,11 +1417,11 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            // ActivationPolicy::Accessory is applied on `app` before `app.run()` below so tao
+            // enters Accessory during `applicationDidFinishLaunching:` and preserves fullscreen
+            // Space eligibility for floating HUD / pin / overlay windows.
             #[cfg(target_os = "macos")]
-            {
-                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-                macos_overlay::disable_app_nap();
-            }
+            macos_overlay::disable_app_nap();
 
             let handle = app.handle().clone();
             #[cfg(target_os = "macos")]
@@ -1497,6 +1503,11 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Gaze");
+
+    // Must be configured before `app.run()` so tao's `applicationDidFinishLaunching:` applies
+    // Accessory instead of defaulting to Regular and stripping fullscreen-Space eligibility.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
     // Keep Gaze running in the menu bar / tray even when all windows are closed.
     app.run(|app_handle, event| match event {

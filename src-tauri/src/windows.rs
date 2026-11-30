@@ -92,6 +92,15 @@ pub fn activate_and_focus_window(win: &WebviewWindow, follow_up_ms: Option<u64>)
     }
 }
 
+pub fn show_window_without_focus(win: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    macos_window::show_window_without_focus(win);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win.show();
+    }
+}
+
 /// Picks an existing visible foreground window when Gaze is reopened (e.g. from
 /// Raycast / Spotlight) while already running in the menu bar: prefer an open
 /// Editor window, otherwise an open Preferences window; returns `None` when
@@ -140,7 +149,7 @@ fn schedule_reveal_fallback(app: &AppHandle, label: String, focus: bool, timeout
                 if focus {
                     activate_and_focus_window(&win, Some(90));
                 } else {
-                    let _ = win.show();
+                    show_window_without_focus(&win);
                 }
             }
         }
@@ -394,6 +403,8 @@ pub fn open_pin(
         .build()
         .map_err(|e| format!("Failed to open Pin window: {e}"))?;
     configure_webview_window(&win);
+    #[cfg(target_os = "macos")]
+    macos_window::configure_floating_rounded_window(&win, None);
     schedule_reveal_fallback(app, label, true, 1500);
     Ok(())
 }
@@ -449,6 +460,8 @@ pub fn open_thumbnail(
         .build()
         .map_err(|e| format!("Failed to open Thumbnail preview: {e}"))?;
     configure_webview_window(&win);
+    #[cfg(target_os = "macos")]
+    macos_window::configure_floating_rounded_window(&win, Some(13.0));
     schedule_reveal_fallback(app, LABEL_THUMBNAIL.to_string(), false, 1500);
     Ok(())
 }
@@ -553,11 +566,15 @@ pub fn open_scroll_hud(
     .skip_taskbar(true)
     .shadow(true)
     .resizable(false)
+    .visible(false)
     .focused(false)
     .content_protected(true)
     .build()
     .map_err(|e| format!("Failed to open Scroll HUD: {e}"))?;
     configure_webview_window(&win);
+    #[cfg(target_os = "macos")]
+    macos_window::configure_floating_rounded_window(&win, Some(16.0));
+    schedule_reveal_fallback(app, LABEL_SCROLL_HUD.to_string(), false, 600);
 
     Ok(ScrollHudRect {
         x: (x * scale).round() as i32,

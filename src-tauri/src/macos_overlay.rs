@@ -2742,19 +2742,34 @@ impl OverlayController {
         let Ok(ptr) = win.ns_window() else {
             return;
         };
+        if ptr.is_null() {
+            return;
+        }
         let ns_win = unsafe { &*(ptr as *const NSWindow) };
         let frame = cg_rect_to_cocoa_frame(dp.info.x, dp.info.y, dp.info.width, dp.info.height);
         // Raise above the menu bar BEFORE setting frame so AppKit never constrains below y=0.
-        ns_win.setLevel(NSScreenSaverWindowLevel + 1);
-        ns_win.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::Stationary
-                | NSWindowCollectionBehavior::IgnoresCycle,
-        );
-        ns_win.setFrame_display(frame, false);
-        ns_win.setHasShadow(false);
-        ns_win.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        let target_level = NSScreenSaverWindowLevel + 1;
+        if ns_win.level() != target_level {
+            ns_win.setLevel(target_level);
+        }
+        let target_behavior = crate::macos_window::floating_collection_behavior();
+        if ns_win.collectionBehavior() != target_behavior {
+            ns_win.setCollectionBehavior(target_behavior);
+        }
+        let current_frame = ns_win.frame();
+        if (current_frame.origin.x - frame.origin.x).abs() > 0.5
+            || (current_frame.origin.y - frame.origin.y).abs() > 0.5
+            || (current_frame.size.width - frame.size.width).abs() > 0.5
+            || (current_frame.size.height - frame.size.height).abs() > 0.5
+        {
+            ns_win.setFrame_display(frame, false);
+        }
+        if ns_win.hasShadow() {
+            ns_win.setHasShadow(false);
+        }
+        if ns_win.animationBehavior() != NSWindowAnimationBehavior::None {
+            ns_win.setAnimationBehavior(NSWindowAnimationBehavior::None);
+        }
     }
 
     /// Called once the webview painted the frozen crop + toolbar: put it above the native
@@ -2775,11 +2790,18 @@ impl OverlayController {
             return;
         };
         if let Ok(ptr) = win.ns_window() {
-            let ns_win = unsafe { &*(ptr as *const NSWindow) };
-            ns_win.orderFrontRegardless();
-            ns_win.makeKeyWindow();
+            if !ptr.is_null() {
+                let ns_win = unsafe { &*(ptr as *const NSWindow) };
+                ns_win.orderFrontRegardless();
+                if !ns_win.isKeyWindow() {
+                    ns_win.makeKeyWindow();
+                }
+            } else {
+                let _ = win.set_focus();
+            }
+        } else {
+            let _ = win.set_focus();
         }
-        let _ = win.set_focus();
         let display_idx = match self.inplace.as_mut() {
             Some(h) => {
                 h.ready = true;

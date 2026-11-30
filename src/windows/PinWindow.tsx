@@ -25,9 +25,11 @@ export function PinWindow({ captureId }: { captureId: string }) {
   const triggerReveal = () => {
     if (revealedRef.current) return;
     revealedRef.current = true;
-    setTimeout(() => {
-      void revealWindow(true);
-    }, 16);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        void revealWindow(true);
+      });
+    });
   };
 
   useEffect(() => {

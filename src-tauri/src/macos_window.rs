@@ -4,13 +4,18 @@ use objc2::ffi::{
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, MessageReceiver, NSObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
+use objc2_app_kit::{
+    NSApplication, NSColor, NSView, NSWindow, NSWindowAnimationBehavior, NSWindowButton,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
+};
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
 use std::cell::Cell;
 use std::ffi::c_void;
-use tauri::WebviewWindow;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tauri::{WebviewWindow, Window};
 
 static TRAFFIC_LIGHT_KEEPER_KEY: u8 = 0;
+static FOCUS_FOLLOW_UP_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 struct TrafficLightKeeperIvars {
     window: *const NSWindow, // non-owning; associated object releases with window
@@ -242,6 +247,123 @@ pub fn configure_webview_120hz(window: &WebviewWindow) {
     });
 }
 
+/// Canonical macOS Space/Fullscreen collection behavior so floating Gaze windows
+/// (`pin-*`, `thumbnail`, `scroll-hud`) stay above regular desktops and native fullscreen Spaces
+/// without triggering Space switches.
+pub(crate) fn floating_collection_behavior() -> NSWindowCollectionBehavior {
+    NSWindowCollectionBehavior::CanJoinAllSpaces
+        | NSWindowCollectionBehavior::FullScreenAuxiliary
+        | NSWindowCollectionBehavior::Stationary
+        | NSWindowCollectionBehavior::IgnoresCycle
+}
+
+/// Applies native floating, transparent, shadow, and optional circular corner-clipping settings
+/// to a frameless `NSWindow` (idempotently guarding unchanged properties).
+pub(crate) fn configure_floating_rounded_ns_window(window: &NSWindow, corner_radius: Option<f64>) {
+    if window.animationBehavior() != NSWindowAnimationBehavior::None {
+        window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+    }
+    let behavior = floating_collection_behavior();
+    if window.collectionBehavior() != behavior {
+        window.setCollectionBehavior(behavior);
+    }
+    if window.isOpaque() {
+        window.setOpaque(false);
+    }
+    window.setBackgroundColor(Some(&NSColor::clearColor()));
+    if !window.hasShadow() {
+        window.setHasShadow(true);
+    }
+
+    if let Some(radius) = corner_radius.filter(|&r| r > 0.0) {
+        if let Some(content_view) = window.contentView() {
+            content_view.setWantsLayer(true);
+            // SAFETY: Valid AppKit/CoreAnimation selectors on layer-backed NSView.
+            unsafe {
+                let layer: *mut AnyObject = msg_send![&*content_view, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, setCornerRadius: radius];
+                    let _: () = msg_send![layer, setMasksToBounds: Bool::YES];
+                    let has_curve: bool =
+                        msg_send![layer, respondsToSelector: sel!(setCornerCurve:)];
+                    if has_curve {
+                        let circular = NSString::from_str("circular");
+                        let _: () = msg_send![layer, setCornerCurve: &*circular];
+                    }
+                }
+            }
+        }
+    }
+
+    window.invalidateShadow();
+}
+
+/// Configures a floating/HUD WebviewWindow (`pin-*`, `thumbnail`, `scroll-hud`) on the macOS main
+/// thread so it floats over fullscreen Spaces with native shadow and optional rounded corner clip.
+pub fn configure_floating_rounded_window(window: &WebviewWindow, corner_radius: Option<f64>) {
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(raw_window) = win_handle.ns_window() else {
+            return;
+        };
+        if raw_window.is_null() {
+            return;
+        }
+        // SAFETY: Valid NSWindow pointer owned by Tauri on the macOS main thread.
+        let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+        configure_floating_rounded_ns_window(ns_window, corner_radius);
+    });
+}
+
+/// Recomputes the native macOS window shadow after programmatic or interactive resizes on
+/// transparent/frameless windows (such as `pin-*`).
+pub fn invalidate_window_shadow(window: &Window) {
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(raw_window) = win_handle.ns_window() else {
+            return;
+        };
+        if raw_window.is_null() {
+            return;
+        }
+        // SAFETY: Valid NSWindow pointer owned by Tauri on the macOS main thread.
+        let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+        ns_window.invalidateShadow();
+    });
+}
+
+/// Orders a floating window (`thumbnail`, `scroll-hud`) to the front across Spaces without
+/// stealing keyboard focus from the active application.
+pub fn show_window_without_focus(window: &WebviewWindow) {
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(raw_window) = win_handle.ns_window() {
+            if !raw_window.is_null() {
+                // SAFETY: Valid NSWindow pointer owned by Tauri on the macOS main thread.
+                let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+                ns_window.orderFrontRegardless();
+                ns_window.invalidateShadow();
+                return;
+            }
+        }
+        let _ = win_handle.show();
+    });
+}
+
+fn is_app_active_and_window_key(mtm: MainThreadMarker, window: &NSWindow) -> bool {
+    let app = NSApplication::sharedApplication(mtm);
+    app.isActive() && window.isKeyWindow()
+}
+
+fn should_run_focus_follow_up(
+    expected_generation: u64,
+    current_generation: u64,
+    is_visible: bool,
+    is_active_and_key: bool,
+) -> bool {
+    expected_generation == current_generation && is_visible && !is_active_and_key
+}
+
 /// Activates Gaze on macOS, preferring macOS 14+ Cooperative Activation `[NSApp activate]`
 /// so activation yields granted by launchers (Beck / Raycast / Spotlight) or Dock reopen are
 /// honored cleanly, with fallback to `activateIgnoringOtherApps:` on macOS < 14.
@@ -261,20 +383,26 @@ fn activate_application(mtm: MainThreadMarker) {
 /// Brings a Gaze window to the foreground on macOS without altering the app's
 /// `ActivationPolicy::Accessory` state.
 pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u64>) {
+    let generation = FOCUS_FOLLOW_UP_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
     let win_handle = window.clone();
     let _ = window.run_on_main_thread(move || {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        let _ = win_handle.unminimize();
-        let _ = win_handle.show();
-        activate_application(mtm);
         if let Ok(raw_window) = win_handle.ns_window() {
             if !raw_window.is_null() {
+                // SAFETY: Valid NSWindow pointer owned by Tauri on the macOS main thread.
                 let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+                if ns_window.isMiniaturized() {
+                    let _ = win_handle.unminimize();
+                }
+                activate_application(mtm);
                 ns_window.makeKeyAndOrderFront(None);
+                return;
             }
         }
+        let _ = win_handle.unminimize();
+        let _ = win_handle.show();
         let _ = win_handle.set_focus();
     });
 
@@ -282,6 +410,9 @@ pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u6
         let win_follow = window.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            if FOCUS_FOLLOW_UP_GENERATION.load(Ordering::Acquire) != generation {
+                return;
+            }
             let win_main = win_follow.clone();
             let _ = win_follow.run_on_main_thread(move || {
                 let Some(mtm) = MainThreadMarker::new() else {
@@ -293,13 +424,20 @@ pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u6
                 if raw_window.is_null() {
                     return;
                 }
+                // SAFETY: Valid NSWindow pointer owned by Tauri on the macOS main thread.
                 let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
-                if !ns_window.isVisible() {
+                let current_generation = FOCUS_FOLLOW_UP_GENERATION.load(Ordering::Acquire);
+                let active_and_key = is_app_active_and_window_key(mtm, ns_window);
+                if !should_run_focus_follow_up(
+                    generation,
+                    current_generation,
+                    ns_window.isVisible(),
+                    active_and_key,
+                ) {
                     return;
                 }
                 activate_application(mtm);
                 ns_window.makeKeyAndOrderFront(None);
-                let _ = win_main.set_focus();
             });
         });
     }
@@ -485,6 +623,77 @@ mod tests {
         };
         assert!(has_activate || app_ok);
         assert!(win_ok);
+    }
+
+    #[test]
+    fn floating_collection_behavior_and_rounded_window_configuration() {
+        use objc2_app_kit::NSBackingStoreType;
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+        let behavior = floating_collection_behavior();
+        assert!(behavior.contains(NSWindowCollectionBehavior::CanJoinAllSpaces));
+        assert!(behavior.contains(NSWindowCollectionBehavior::FullScreenAuxiliary));
+        assert!(behavior.contains(NSWindowCollectionBehavior::Stationary));
+        assert!(behavior.contains(NSWindowCollectionBehavior::IgnoresCycle));
+
+        assert!(should_run_focus_follow_up(2, 2, true, false));
+        assert!(!should_run_focus_follow_up(2, 3, true, false));
+        assert!(!should_run_focus_follow_up(2, 2, false, false));
+        assert!(!should_run_focus_follow_up(2, 2, true, true));
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+
+        let hud_win = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                mtm.alloc(),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(360.0, 56.0)),
+                NSWindowStyleMask::Borderless,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        configure_floating_rounded_ns_window(&hud_win, Some(16.0));
+        assert_eq!(hud_win.animationBehavior(), NSWindowAnimationBehavior::None);
+        assert_eq!(hud_win.collectionBehavior(), behavior);
+        assert!(!hud_win.isOpaque());
+        assert!(hud_win.hasShadow());
+
+        let content_view = hud_win.contentView().expect("hud contentView");
+        unsafe {
+            let layer: *mut AnyObject = msg_send![&*content_view, layer];
+            assert!(!layer.is_null(), "contentView must be layer-backed");
+            let radius: f64 = msg_send![layer, cornerRadius];
+            let masks: bool = msg_send![layer, masksToBounds];
+            assert!((radius - 16.0).abs() < 0.01, "expected radius 16, got {radius}");
+            assert!(masks, "contentView.layer must clip to bounds");
+            let has_curve: bool = msg_send![layer, respondsToSelector: sel!(cornerCurve)];
+            if has_curve {
+                let curve: *const NSString = msg_send![layer, cornerCurve];
+                assert!(!curve.is_null());
+                assert_eq!((*curve).to_string(), "circular");
+            }
+        }
+
+        // Calling again must be idempotent, and pin windows (corner_radius = None) also work.
+        configure_floating_rounded_ns_window(&hud_win, Some(16.0));
+        assert_eq!(hud_win.collectionBehavior(), behavior);
+
+        let pin_win = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                mtm.alloc(),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(300.0, 200.0)),
+                NSWindowStyleMask::Borderless,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        configure_floating_rounded_ns_window(&pin_win, None);
+        assert_eq!(pin_win.animationBehavior(), NSWindowAnimationBehavior::None);
+        assert_eq!(pin_win.collectionBehavior(), behavior);
+        assert!(!pin_win.isOpaque());
+        assert!(pin_win.hasShadow());
     }
 
     #[test]
