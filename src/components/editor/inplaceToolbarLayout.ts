@@ -1,4 +1,8 @@
-import type { EditorTool, InplaceAction } from "../../types";
+import type { InplaceAction } from "../../types";
+import {
+  SHARED_ANNOTATION_TOOLS,
+  type SharedAnnotationToolId,
+} from "./toolbarIcons";
 
 // Metrics of the Snipaste-style edit toolbar. They MUST match the `TOOLBAR_*` constants and
 // `TOOLBAR_ITEMS` in src-tauri/src/macos_overlay.rs: the native overlay draws this toolbar
@@ -10,7 +14,7 @@ export const TOOLBAR_DIVIDER = 11;
 export const TOOLBAR_PILL_H = 40;
 
 export type InplaceToolbarItem =
-  | { kind: "tool"; tool: EditorTool; label: string; shortcut: string }
+  | { kind: "tool"; tool: SharedAnnotationToolId; label: string; shortcut: string }
   | { kind: "undo" | "redo"; label: string; shortcut: string }
   | { kind: "scroll"; label: string; shortcut: string }
   | {
@@ -23,14 +27,14 @@ export type InplaceToolbarItem =
   | { kind: "divider" };
 
 export const TOOLBAR_ITEMS: InplaceToolbarItem[] = [
-  { kind: "tool", tool: "rect", label: "Rectangle", shortcut: "S" },
-  { kind: "tool", tool: "ellipse", label: "Ellipse", shortcut: "O" },
-  { kind: "tool", tool: "arrow", label: "Arrow", shortcut: "A" },
-  { kind: "tool", tool: "line", label: "Line", shortcut: "L" },
-  { kind: "tool", tool: "pen", label: "Pen / Highlighter", shortcut: "P" },
-  { kind: "tool", tool: "text", label: "Text", shortcut: "T" },
-  { kind: "tool", tool: "blur", label: "Blur / Mosaic", shortcut: "B" },
-  { kind: "tool", tool: "counter", label: "Step Number", shortcut: "N" },
+  ...SHARED_ANNOTATION_TOOLS.map(
+    (def): InplaceToolbarItem => ({
+      kind: "tool",
+      tool: def.tool,
+      label: def.label,
+      shortcut: def.shortcut,
+    }),
+  ),
   { kind: "divider" },
   { kind: "undo", label: "Undo", shortcut: "⌘Z" },
   { kind: "redo", label: "Redo", shortcut: "⇧⌘Z" },

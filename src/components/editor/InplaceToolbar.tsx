@@ -1,25 +1,18 @@
 import type { ReactNode } from "react";
 import {
   AppWindowMac,
-  ArrowUpRight,
-  CaseSensitive,
   Check,
-  Circle,
   Download,
-  Pencil,
   Pin,
   Redo2,
-  Slash,
-  Square,
   Undo2,
   X,
 } from "lucide-react";
 import type { EditorTool, InplaceAction, RedactMode } from "../../types";
 import { Tooltip } from "../ui/Tooltip";
 import {
-  MosaicBlurIcon,
   ScrollCaptureIcon,
-  StepCounterIcon,
+  renderSharedAnnotationToolIcon,
 } from "./toolbarIcons";
 import {
   INPLACE_TOOLBAR_ICON_CLS,
@@ -36,17 +29,6 @@ import {
 } from "./inplaceToolbarLayout";
 
 const iconCls = INPLACE_TOOLBAR_ICON_CLS;
-
-const TOOL_ICONS: Partial<Record<EditorTool, ReactNode>> = {
-  rect: <Square className={iconCls} />,
-  ellipse: <Circle className={iconCls} />,
-  arrow: <ArrowUpRight className={iconCls} />,
-  line: <Slash className={iconCls} />,
-  pen: <Pencil className={iconCls} />,
-  text: <CaseSensitive className={iconCls} />,
-  blur: <MosaicBlurIcon className={iconCls} />,
-  counter: <StepCounterIcon className={iconCls} />,
-};
 
 interface Props {
   /** Pill rect in display-local points. */
@@ -127,7 +109,7 @@ export function InplaceToolbar({
         let label = item.label;
         switch (item.kind) {
           case "tool":
-            icon = TOOL_ICONS[item.tool];
+            icon = renderSharedAnnotationToolIcon(item.tool, iconCls);
             active = isToolItemActive(item, activeTool);
             onClick = () => {
               if (active) return;

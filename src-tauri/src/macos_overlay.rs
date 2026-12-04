@@ -778,7 +778,7 @@ const TOOLBAR_ITEMS: [ToolbarItem; 19] = [
     tb(
         ToolbarAction::Tool("counter"),
         "1.circle",
-        "Step Number",
+        "Step Counter",
         "N",
     ),
     TB_DIVIDER,
@@ -2796,6 +2796,7 @@ impl OverlayController {
                 if !ns_win.isKeyWindow() {
                     ns_win.makeKeyWindow();
                 }
+                crate::macos_window::focus_webview_first_responder(ns_win);
             } else {
                 let _ = win.set_focus();
             }

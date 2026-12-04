@@ -1,9 +1,74 @@
+import type { ReactNode } from "react";
+import {
+  ArrowUpRight,
+  CaseSensitive,
+  Circle,
+  Pencil,
+  Slash,
+  Square,
+} from "lucide-react";
+
 /**
  * Custom screenshot-tool SVG icons authored on the exact same 24×24 grid and
  * stroke-cap/join geometry as Lucide icons, so callers can pass a single shared
  * icon class (`h-[16px] w-[16px] stroke-[1.75]` or `h-[17px] w-[17px] stroke-[1.75]`)
  * and get uniform optical weight across every tool button.
  */
+
+export type SharedAnnotationToolId =
+  | "rect"
+  | "ellipse"
+  | "arrow"
+  | "line"
+  | "pen"
+  | "text"
+  | "blur"
+  | "counter";
+
+export interface SharedAnnotationToolDef {
+  tool: SharedAnnotationToolId;
+  label: string;
+  shortcut: string;
+}
+
+/**
+ * Canonical annotation tool order shared by the native macOS overlay toolbar
+ * (`src-tauri/src/macos_overlay.rs`), `InplaceToolbar`, and `EditorToolbar`.
+ */
+export const SHARED_ANNOTATION_TOOLS: readonly SharedAnnotationToolDef[] = [
+  { tool: "rect", label: "Rectangle", shortcut: "S" },
+  { tool: "ellipse", label: "Ellipse", shortcut: "O" },
+  { tool: "arrow", label: "Arrow", shortcut: "A" },
+  { tool: "line", label: "Line", shortcut: "L" },
+  { tool: "pen", label: "Pen / Highlighter", shortcut: "P" },
+  { tool: "text", label: "Text", shortcut: "T" },
+  { tool: "blur", label: "Blur / Mosaic / Blackout", shortcut: "B" },
+  { tool: "counter", label: "Step Counter", shortcut: "N" },
+] as const;
+
+export function renderSharedAnnotationToolIcon(
+  tool: SharedAnnotationToolId,
+  className: string,
+): ReactNode {
+  switch (tool) {
+    case "rect":
+      return <Square className={className} />;
+    case "ellipse":
+      return <Circle className={className} />;
+    case "arrow":
+      return <ArrowUpRight className={className} />;
+    case "line":
+      return <Slash className={className} />;
+    case "pen":
+      return <Pencil className={className} />;
+    case "text":
+      return <CaseSensitive className={className} />;
+    case "blur":
+      return <MosaicBlurIcon className={className} />;
+    case "counter":
+      return <StepCounterIcon className={className} />;
+  }
+}
 
 export function BackdropFrameIcon({ className }: { className?: string }) {
   return (

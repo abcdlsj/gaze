@@ -231,9 +231,9 @@ pub fn open_editor(
         None => (0.0, 0.0, 1440.0, 900.0),
     };
 
-    let max_w = (mon_w - 80.0).clamp(820.0, 1340.0);
+    let max_w = (mon_w - 80.0).clamp(960.0, 1340.0);
     let max_h = (mon_h - 110.0).clamp(480.0, 860.0);
-    let min_w = 820.0_f64.min(max_w);
+    let min_w = 960.0_f64.min(max_w);
 
     let win_w = (logical_w + 180.0).clamp(min_w, max_w);
     let win_h = (logical_h + 150.0).clamp(480.0, max_h);

@@ -1,22 +1,16 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
-  ArrowUpRight,
-  Circle,
   Copy,
   Crop,
+  Download,
   Ellipsis,
   Focus,
   MousePointer2,
-  Pencil,
   Pin,
   Redo2,
   Ruler,
-  Save,
   Settings,
-  Slash,
-  Square,
   Trash2,
-  Type,
   Undo2,
 } from "lucide-react";
 import { isMacPlatform } from "../../lib/hotkeys";
@@ -24,8 +18,8 @@ import type { EditorTool, RedactMode } from "../../types";
 import { Tooltip } from "../ui/Tooltip";
 import {
   BackdropFrameIcon,
-  MosaicBlurIcon,
-  StepCounterIcon,
+  SHARED_ANNOTATION_TOOLS,
+  renderSharedAnnotationToolIcon,
 } from "./toolbarIcons";
 import {
   EDITOR_TOOLBAR_ICON_CLS,
@@ -125,10 +119,7 @@ export function EditorToolbar({
     activeTool === "blackout";
 
   const isMoreToolActive =
-    activeTool === "ellipse" ||
-    activeTool === "line" ||
-    activeTool === "counter" ||
-    activeTool === "spotlight";
+    activeTool === "ruler" || activeTool === "spotlight";
 
   const inspectorBtnCls =
     "flex cursor-pointer rounded-[7px] px-1.5 py-1 text-left transition-colors duration-100 hover:bg-black/[0.06]";
@@ -140,74 +131,10 @@ export function EditorToolbar({
         isMac ? "pl-[88px]" : "pl-3"
       }`}
     >
-      {/* Left: Primary Actions + Crop + Undo */}
+      {/* Left/Center: Unified Groups matching InplaceToolbar (Annotation | Canvas | History | Output) */}
       <div className={`flex items-center ${TOOLBAR_GROUP_GAP_CLS}`}>
-        <Tooltip label="Copy" shortcut={`${modKey}C`} align="left">
-          <button
-            type="button"
-            aria-label="Copy"
-            onClick={onCopy}
-            className={iconBtn(false)}
-          >
-            <Copy className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Save" shortcut={`${modKey}S`}>
-          <button
-            type="button"
-            aria-label="Save"
-            onClick={onSave}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              onSaveAs();
-            }}
-            className={iconBtn(false)}
-          >
-            <Save className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Pin on Screen">
-          <button
-            type="button"
-            aria-label="Pin on Screen"
-            onClick={onPin}
-            className={iconBtn(false)}
-          >
-            <Pin className={iconCls} />
-          </button>
-        </Tooltip>
-
-        <span className="mx-1 h-[18px] w-px bg-black/[0.09]" />
-
-        <Tooltip label="Crop Canvas" shortcut="C">
-          <button
-            type="button"
-            aria-label="Crop Canvas"
-            aria-pressed={activeTool === "crop"}
-            onClick={() =>
-              onSelectTool(activeTool === "crop" ? "select" : "crop")
-            }
-            className={iconBtn(activeTool === "crop")}
-          >
-            <Crop className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Undo" shortcut={`${modKey}Z`} disabled={!canUndo}>
-          <button
-            type="button"
-            aria-label="Undo"
-            disabled={!canUndo}
-            onClick={onUndo}
-            className={iconBtn(false, !canUndo)}
-          >
-            <Undo2 className={iconCls} />
-          </button>
-        </Tooltip>
-      </div>
-
-      {/* Center: Annotation Tools */}
-      <div className={`flex items-center ${TOOLBAR_GROUP_GAP_CLS}`}>
-        <Tooltip label="Select & Edit" shortcut="V">
+        {/* Group 1: Annotation Tools (same order & icons as InplaceToolbar) */}
+        <Tooltip label="Select & Edit" shortcut="V" align="left">
           <button
             type="button"
             aria-label="Select & Edit"
@@ -218,89 +145,32 @@ export function EditorToolbar({
             <MousePointer2 className={iconCls} />
           </button>
         </Tooltip>
-        <Tooltip label="Arrow" shortcut="A">
-          <button
-            type="button"
-            aria-label="Arrow"
-            aria-pressed={activeTool === "arrow"}
-            onClick={() => onSelectTool("arrow")}
-            className={iconBtn(activeTool === "arrow")}
-          >
-            <ArrowUpRight className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Text" shortcut="T">
-          <button
-            type="button"
-            aria-label="Text"
-            aria-pressed={activeTool === "text"}
-            onClick={() => onSelectTool("text")}
-            className={iconBtn(activeTool === "text")}
-          >
-            <Type className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Measure Distance" shortcut="R">
-          <button
-            type="button"
-            aria-label="Measure Distance"
-            aria-pressed={activeTool === "ruler"}
-            onClick={() => onSelectTool("ruler")}
-            className={iconBtn(activeTool === "ruler")}
-          >
-            <Ruler className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Rectangle" shortcut="S">
-          <button
-            type="button"
-            aria-label="Rectangle"
-            aria-pressed={activeTool === "rect"}
-            onClick={() => onSelectTool("rect")}
-            className={iconBtn(activeTool === "rect")}
-          >
-            <Square className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Backdrop & Frame" shortcut="F">
-          <button
-            type="button"
-            aria-label="Backdrop & Frame"
-            aria-pressed={activeTool === "frame" || backdropEnabled}
-            onClick={() =>
-              onSelectTool(activeTool === "frame" ? "select" : "frame")
-            }
-            className={iconBtn(activeTool === "frame" || backdropEnabled)}
-          >
-            <BackdropFrameIcon className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Pen / Highlighter" shortcut="P">
-          <button
-            type="button"
-            aria-label="Pen / Highlighter"
-            aria-pressed={activeTool === "pen"}
-            onClick={() => onSelectTool("pen")}
-            className={iconBtn(activeTool === "pen")}
-          >
-            <Pencil className={iconCls} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Blur / Mosaic / Blackout" shortcut="B">
-          <button
-            type="button"
-            aria-label="Blur / Mosaic / Blackout"
-            aria-pressed={isRedactActive}
-            onClick={() => {
-              if (!isRedactActive) onSelectTool(lastRedactMode);
-            }}
-            className={iconBtn(isRedactActive)}
-          >
-            <MosaicBlurIcon className={iconCls} />
-          </button>
-        </Tooltip>
 
-        {/* More tools dropdown */}
+        {SHARED_ANNOTATION_TOOLS.map((def) => {
+          const isActive =
+            def.tool === "blur" ? isRedactActive : activeTool === def.tool;
+          return (
+            <Tooltip key={def.tool} label={def.label} shortcut={def.shortcut}>
+              <button
+                type="button"
+                aria-label={def.label}
+                aria-pressed={isActive}
+                onClick={() => {
+                  if (def.tool === "blur") {
+                    if (!isRedactActive) onSelectTool(lastRedactMode);
+                  } else {
+                    onSelectTool(def.tool);
+                  }
+                }}
+                className={iconBtn(isActive)}
+              >
+                {renderSharedAnnotationToolIcon(def.tool, iconCls)}
+              </button>
+            </Tooltip>
+          );
+        })}
+
+        {/* More tools dropdown (editor-only extras) */}
         <div ref={moreRef} className="relative">
           <Tooltip label="More Tools" disabled={moreOpen}>
             <button
@@ -319,45 +189,16 @@ export function EditorToolbar({
               <button
                 type="button"
                 onClick={() => {
-                  onSelectTool("ellipse");
+                  onSelectTool("ruler");
                   setMoreOpen(false);
                 }}
-                className={toolbarMenuItemClass(activeTool === "ellipse")}
+                className={toolbarMenuItemClass(activeTool === "ruler")}
               >
                 <span className="flex items-center gap-2">
-                  <Circle className={menuIconCls(activeTool === "ellipse")} />{" "}
-                  Ellipse
+                  <Ruler className={menuIconCls(activeTool === "ruler")} />{" "}
+                  Measure Distance
                 </span>
-                <span className={shortcutCls(activeTool === "ellipse")}>O</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectTool("line");
-                  setMoreOpen(false);
-                }}
-                className={toolbarMenuItemClass(activeTool === "line")}
-              >
-                <span className="flex items-center gap-2">
-                  <Slash className={menuIconCls(activeTool === "line")} /> Line
-                </span>
-                <span className={shortcutCls(activeTool === "line")}>L</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectTool("counter");
-                  setMoreOpen(false);
-                }}
-                className={toolbarMenuItemClass(activeTool === "counter")}
-              >
-                <span className="flex items-center gap-2">
-                  <StepCounterIcon
-                    className={menuIconCls(activeTool === "counter")}
-                  />{" "}
-                  Step Counter
-                </span>
-                <span className={shortcutCls(activeTool === "counter")}>N</span>
+                <span className={shortcutCls(activeTool === "ruler")}>R</span>
               </button>
               <button
                 type="button"
@@ -378,34 +219,6 @@ export function EditorToolbar({
 
               <div className="my-1 h-px bg-black/[0.07]" />
 
-              <button
-                type="button"
-                disabled={!canUndo}
-                onClick={() => {
-                  onUndo();
-                  setMoreOpen(false);
-                }}
-                className={toolbarMenuItemClass()}
-              >
-                <span className="flex items-center gap-2">
-                  <Undo2 className={menuIconCls()} /> Undo
-                </span>
-                <span className={shortcutCls()}>{modKey}Z</span>
-              </button>
-              <button
-                type="button"
-                disabled={!canRedo}
-                onClick={() => {
-                  onRedo();
-                  setMoreOpen(false);
-                }}
-                className={toolbarMenuItemClass()}
-              >
-                <span className="flex items-center gap-2">
-                  <Redo2 className={menuIconCls()} /> Redo
-                </span>
-                <span className={shortcutCls()}>{modKey}⇧Z</span>
-              </button>
               <button
                 type="button"
                 disabled={!hasAnnotations}
@@ -431,7 +244,7 @@ export function EditorToolbar({
                 className={toolbarMenuItemClass()}
               >
                 <span className="flex items-center gap-2">
-                  <Save className={menuIconCls()} /> Save As…
+                  <Download className={menuIconCls()} /> Save As…
                 </span>
                 <span className={shortcutCls()}>{modKey}⇧S</span>
               </button>
@@ -451,6 +264,100 @@ export function EditorToolbar({
             </div>
           )}
         </div>
+
+        <span className="mx-1 h-[18px] w-px bg-black/[0.09]" />
+
+        {/* Group 2: Canvas Tools (editor-only) */}
+        <Tooltip label="Crop Canvas" shortcut="C">
+          <button
+            type="button"
+            aria-label="Crop Canvas"
+            aria-pressed={activeTool === "crop"}
+            onClick={() =>
+              onSelectTool(activeTool === "crop" ? "select" : "crop")
+            }
+            className={iconBtn(activeTool === "crop")}
+          >
+            <Crop className={iconCls} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Backdrop & Frame" shortcut="F">
+          <button
+            type="button"
+            aria-label="Backdrop & Frame"
+            aria-pressed={activeTool === "frame" || backdropEnabled}
+            onClick={() =>
+              onSelectTool(activeTool === "frame" ? "select" : "frame")
+            }
+            className={iconBtn(activeTool === "frame" || backdropEnabled)}
+          >
+            <BackdropFrameIcon className={iconCls} />
+          </button>
+        </Tooltip>
+
+        <span className="mx-1 h-[18px] w-px bg-black/[0.09]" />
+
+        {/* Group 3: History (same order & icons as InplaceToolbar) */}
+        <Tooltip label="Undo" shortcut={`${modKey}Z`} disabled={!canUndo}>
+          <button
+            type="button"
+            aria-label="Undo"
+            disabled={!canUndo}
+            onClick={onUndo}
+            className={iconBtn(false, !canUndo)}
+          >
+            <Undo2 className={iconCls} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Redo" shortcut={`${modKey}⇧Z`} disabled={!canRedo}>
+          <button
+            type="button"
+            aria-label="Redo"
+            disabled={!canRedo}
+            onClick={onRedo}
+            className={iconBtn(false, !canRedo)}
+          >
+            <Redo2 className={iconCls} />
+          </button>
+        </Tooltip>
+
+        <span className="mx-1 h-[18px] w-px bg-black/[0.09]" />
+
+        {/* Group 4: Output Actions (same relative order & icons as InplaceToolbar: Pin -> Save -> Copy) */}
+        <Tooltip label="Pin on Screen">
+          <button
+            type="button"
+            aria-label="Pin on Screen"
+            onClick={onPin}
+            className={iconBtn(false)}
+          >
+            <Pin className={iconCls} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Save" shortcut={`${modKey}S`}>
+          <button
+            type="button"
+            aria-label="Save"
+            onClick={onSave}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onSaveAs();
+            }}
+            className={iconBtn(false)}
+          >
+            <Download className={iconCls} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Copy" shortcut={`${modKey}C`}>
+          <button
+            type="button"
+            aria-label="Copy"
+            onClick={onCopy}
+            className={iconBtn(false)}
+          >
+            <Copy className={iconCls} />
+          </button>
+        </Tooltip>
       </div>
 
       {/* Right: Live Inspector */}

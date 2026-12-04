@@ -443,6 +443,29 @@ pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u6
     }
 }
 
+fn find_webview_in_view(root: &NSView) -> Option<Retained<NSView>> {
+    for subview in root.subviews().iter() {
+        let cls_name = subview.class().name().to_string_lossy();
+        if cls_name.contains("WebView") {
+            return Some(subview);
+        }
+        if let Some(found) = find_webview_in_view(&subview) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Ensures the `WKWebView` inside `window` is the key window's first responder so
+/// the very first mouse drag / keystroke after an overlay handoff is never swallowed.
+pub(crate) fn focus_webview_first_responder(window: &NSWindow) {
+    if let Some(content_view) = window.contentView() {
+        if let Some(webview) = find_webview_in_view(&content_view) {
+            window.makeFirstResponder(Some(&webview));
+        }
+    }
+}
+
 fn configure_webviews_in_view(root: &NSView) {
     for subview in root.subviews().iter() {
         let cls_name = subview.class().name().to_string_lossy();

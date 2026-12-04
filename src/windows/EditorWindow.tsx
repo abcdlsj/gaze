@@ -188,6 +188,11 @@ export function EditorWindow({
   const [redoStack, setRedoStack] = useState<HistoryEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftAnn, setDraftAnn] = useState<Annotation | null>(null);
+  const draftAnnRef = useRef<Annotation | null>(null);
+  const updateDraftAnn = useCallback((next: Annotation | null) => {
+    draftAnnRef.current = next;
+    setDraftAnn(next);
+  }, []);
 
   // Coalesce rapid property/nudge edits into one undo step
   const propUndoGateRef = useRef<{ key: string; ts: number }>({
@@ -1734,7 +1739,7 @@ export function EditorWindow({
 
     if (initial) {
       setSelectedId(null);
-      setDraftAnn(initial);
+      updateDraftAnn(initial);
       dragRef.current = {
         kind: "draw",
         startClient: { x: e.clientX, y: e.clientY },
@@ -1743,34 +1748,40 @@ export function EditorWindow({
     }
   };
 
-  const handleViewportMouseMove = (e: React.MouseEvent) => {
+  const applyPointerMove = (
+    clientX: number,
+    clientY: number,
+    shiftKey: boolean,
+    altKey: boolean,
+    target: EventTarget | null,
+  ) => {
     const drag = dragRef.current;
     if (
       !drag &&
-      (e.target as HTMLElement | null)?.closest('[data-options-bar="true"]')
+      (target as HTMLElement | null)?.closest('[data-options-bar="true"]')
     ) {
       hideBrushCursor();
       if (viewportRef.current) viewportRef.current.style.cursor = "default";
       return;
     }
 
-    sampleColorAtClient(e.clientX, e.clientY);
+    sampleColorAtClient(clientX, clientY);
 
-    const pt = clientToImagePoint(e.clientX, e.clientY);
+    const pt = clientToImagePoint(clientX, clientY);
 
     if (!drag) {
-      updateHoverCursor(pt, { x: e.clientX, y: e.clientY });
+      updateHoverCursor(pt, { x: clientX, y: clientY });
       return;
     }
 
     if (drag.kind === "draw" && isRedactBrushActive) {
-      syncBrushCursor(e.clientX, e.clientY, true);
+      syncBrushCursor(clientX, clientY, true);
     }
 
     if (drag.kind === "pan" && drag.origPan) {
       setPan({
-        x: drag.origPan.x + (e.clientX - drag.startClient.x),
-        y: drag.origPan.y + (e.clientY - drag.startClient.y),
+        x: drag.origPan.x + (clientX - drag.startClient.x),
+        y: drag.origPan.y + (clientY - drag.startClient.y),
       });
       return;
     }
@@ -1827,7 +1838,7 @@ export function EditorWindow({
         drag.origAnn,
         drag.handleId,
         pt,
-        e.shiftKey,
+        shiftKey,
       );
       setAnnotations((prev) =>
         prev.map((a) => (a.id === resized.id ? resized : a)),
@@ -1836,91 +1847,44 @@ export function EditorWindow({
     }
 
     if (drag.kind === "draw") {
-      setDraftAnn((curr) => {
-        if (!curr) return null;
-        switch (curr.type) {
-          case "arrow":
-          case "line":
-          case "ruler": {
-            let end = pt;
-            if (e.shiftKey) {
-              const dx = pt.x - curr.start.x;
-              const dy = pt.y - curr.start.y;
-              const angle =
-                Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-              const dist = Math.hypot(dx, dy);
-              end = {
-                x: curr.start.x + Math.cos(angle) * dist,
-                y: curr.start.y + Math.sin(angle) * dist,
-              };
-            }
-            return { ...curr, end };
-          }
-          case "blur":
-          case "pixelate":
-          case "blackout":
-          case "rect":
-          case "ellipse":
-          case "spotlight": {
-            if (isBrushRedact(curr)) {
-              // Shift draws a straight horizontal/vertical/45° smear across a text line
-              if (e.shiftKey) {
-                const dx = pt.x - drag.startImg.x;
-                const dy = pt.y - drag.startImg.y;
-                const angle =
-                  Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) *
-                  (Math.PI / 4);
-                const dist = Math.hypot(dx, dy);
-                return {
-                  ...curr,
-                  points: [
-                    drag.startImg,
-                    {
-                      x: drag.startImg.x + Math.cos(angle) * dist,
-                      y: drag.startImg.y + Math.sin(angle) * dist,
-                    },
-                  ],
-                };
-              }
-              const last = curr.points[curr.points.length - 1];
-              if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1.5) {
-                return curr;
-              }
-              return { ...curr, points: [...curr.points, pt] };
-            }
-            let dx = pt.x - drag.startImg.x;
-            let dy = pt.y - drag.startImg.y;
-            if (e.shiftKey) {
-              const side = Math.max(Math.abs(dx), Math.abs(dy));
-              dx = Math.sign(dx || 1) * side;
-              dy = Math.sign(dy || 1) * side;
-            }
-            if (e.altKey) {
-              return {
-                ...curr,
-                x: drag.startImg.x - dx,
-                y: drag.startImg.y - dy,
-                width: dx * 2,
-                height: dy * 2,
-              };
-            }
-            return {
-              ...curr,
-              x: drag.startImg.x,
-              y: drag.startImg.y,
-              width: dx,
-              height: dy,
+      const curr = draftAnnRef.current;
+      if (!curr) return;
+      let next: Annotation = curr;
+      switch (curr.type) {
+        case "arrow":
+        case "line":
+        case "ruler": {
+          let end = pt;
+          if (shiftKey) {
+            const dx = pt.x - curr.start.x;
+            const dy = pt.y - curr.start.y;
+            const angle =
+              Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+            const dist = Math.hypot(dx, dy);
+            end = {
+              x: curr.start.x + Math.cos(angle) * dist,
+              y: curr.start.y + Math.sin(angle) * dist,
             };
           }
-          case "pen": {
-            // Shift draws a straight horizontal/vertical/45° line (ideal for highlighting text lines!)
-            if (e.shiftKey) {
+          next = { ...curr, end };
+          break;
+        }
+        case "blur":
+        case "pixelate":
+        case "blackout":
+        case "rect":
+        case "ellipse":
+        case "spotlight": {
+          if (isBrushRedact(curr)) {
+            // Shift draws a straight horizontal/vertical/45° smear across a text line
+            if (shiftKey) {
               const dx = pt.x - drag.startImg.x;
               const dy = pt.y - drag.startImg.y;
               const angle =
-                Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+                Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) *
+                (Math.PI / 4);
               const dist = Math.hypot(dx, dy);
-              return {
+              next = {
                 ...curr,
                 points: [
                   drag.startImg,
@@ -1930,18 +1894,78 @@ export function EditorWindow({
                   },
                 ],
               };
+            } else {
+              const last = curr.points[curr.points.length - 1];
+              if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1.5) {
+                return;
+              }
+              next = { ...curr, points: [...curr.points, pt] };
             }
+            break;
+          }
+          let dx = pt.x - drag.startImg.x;
+          let dy = pt.y - drag.startImg.y;
+          if (shiftKey) {
+            const side = Math.max(Math.abs(dx), Math.abs(dy));
+            dx = Math.sign(dx || 1) * side;
+            dy = Math.sign(dy || 1) * side;
+          }
+          if (altKey) {
+            next = {
+              ...curr,
+              x: drag.startImg.x - dx,
+              y: drag.startImg.y - dy,
+              width: dx * 2,
+              height: dy * 2,
+            };
+          } else {
+            next = {
+              ...curr,
+              x: drag.startImg.x,
+              y: drag.startImg.y,
+              width: dx,
+              height: dy,
+            };
+          }
+          break;
+        }
+        case "pen": {
+          // Shift draws a straight horizontal/vertical/45° line (ideal for highlighting text lines!)
+          if (shiftKey) {
+            const dx = pt.x - drag.startImg.x;
+            const dy = pt.y - drag.startImg.y;
+            const angle =
+              Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+            const dist = Math.hypot(dx, dy);
+            next = {
+              ...curr,
+              points: [
+                drag.startImg,
+                {
+                  x: drag.startImg.x + Math.cos(angle) * dist,
+                  y: drag.startImg.y + Math.sin(angle) * dist,
+                },
+              ],
+            };
+          } else {
             const last = curr.points[curr.points.length - 1];
             if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 1.5) {
-              return curr;
+              return;
             }
-            return { ...curr, points: [...curr.points, pt] };
+            next = { ...curr, points: [...curr.points, pt] };
           }
-          default:
-            return curr;
+          break;
         }
-      });
+        default:
+          return;
+      }
+      updateDraftAnn(next);
     }
+  };
+
+  const handleViewportMouseMove = (e: React.MouseEvent) => {
+    if (dragRef.current) return;
+    applyPointerMove(e.clientX, e.clientY, e.shiftKey, e.altKey, e.target);
   };
 
   const handleViewportMouseUp = () => {
@@ -1968,8 +1992,9 @@ export function EditorWindow({
       return;
     }
 
-    if (drag.kind === "draw" && draftAnn) {
-      const normalized = normalizeAnnotation(draftAnn);
+    const latestDraft = draftAnnRef.current;
+    if (drag.kind === "draw" && latestDraft) {
+      const normalized = normalizeAnnotation(latestDraft);
       const pathLength = (pts: Point[]) => {
         let len = 0;
         for (let i = 1; i < pts.length; i++) {
@@ -2011,9 +2036,44 @@ export function EditorWindow({
         const hit = hitTestAnnotation(annotations, drag.startImg, scaleFactor, zoom);
         setSelectedId(hit?.id ?? null);
       }
-      setDraftAnn(null);
+      updateDraftAnn(null);
     }
   };
+
+  // Track active drags at the window level so crossing over the floating toolbar,
+  // options bar, or selection edge never drops mousemove/mouseup events.
+  const dragHandlersRef = useRef({
+    onMove: applyPointerMove,
+    onUp: handleViewportMouseUp,
+  });
+  dragHandlersRef.current = {
+    onMove: applyPointerMove,
+    onUp: handleViewportMouseUp,
+  };
+  useEffect(() => {
+    const onWinMove = (e: MouseEvent) => {
+      if (!dragRef.current) return;
+      dragHandlersRef.current.onMove(
+        e.clientX,
+        e.clientY,
+        e.shiftKey,
+        e.altKey,
+        e.target,
+      );
+    };
+    const onWinUp = () => {
+      if (!dragRef.current) return;
+      dragHandlersRef.current.onUp();
+    };
+    window.addEventListener("mousemove", onWinMove);
+    window.addEventListener("mouseup", onWinUp);
+    window.addEventListener("blur", onWinUp);
+    return () => {
+      window.removeEventListener("mousemove", onWinMove);
+      window.removeEventListener("mouseup", onWinUp);
+      window.removeEventListener("blur", onWinUp);
+    };
+  }, []);
 
   // Native non-passive wheel listener so WKWebView allows preventDefault() on trackpad pinch-zoom
   useEffect(() => {
@@ -2306,10 +2366,9 @@ export function EditorWindow({
           onMouseMove={handleViewportMouseMove}
           onMouseUp={handleViewportMouseUp}
           onMouseLeave={() => {
-            hideBrushCursor();
-            handleViewportMouseUp();
+            if (!dragRef.current) hideBrushCursor();
           }}
-          className="absolute inset-0"
+          className="absolute inset-0 bg-black/[0.004]"
         >
           {stage}
           {/* Same two-tone frame as the native selection border underneath */}
@@ -2393,8 +2452,7 @@ export function EditorWindow({
         onMouseMove={handleViewportMouseMove}
         onMouseUp={handleViewportMouseUp}
         onMouseLeave={() => {
-          hideBrushCursor();
-          handleViewportMouseUp();
+          if (!dragRef.current) hideBrushCursor();
         }}
         className="checkerboard-bg relative flex flex-1 select-none items-center justify-center overflow-hidden"
       >
