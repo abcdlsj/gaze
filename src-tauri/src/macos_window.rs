@@ -689,7 +689,10 @@ mod tests {
             assert!(!layer.is_null(), "contentView must be layer-backed");
             let radius: f64 = msg_send![layer, cornerRadius];
             let masks: bool = msg_send![layer, masksToBounds];
-            assert!((radius - 16.0).abs() < 0.01, "expected radius 16, got {radius}");
+            assert!(
+                (radius - 16.0).abs() < 0.01,
+                "expected radius 16, got {radius}"
+            );
             assert!(masks, "contentView.layer must clip to bounds");
             let has_curve: bool = msg_send![layer, respondsToSelector: sel!(cornerCurve)];
             if has_curve {
