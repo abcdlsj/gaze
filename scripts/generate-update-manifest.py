@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,21 @@ def infer_format(filename: str) -> str:
     return "binary"
 
 
+def manifest_notes(raw: str) -> str:
+    """Condense release notes into the self-contained summary stored in latest.json.
+
+    The manifest hard-truncates notes to 500 characters (a Python `str` slice, so
+    characters, not bytes). Release bodies end with per-release boilerplate —
+    "Assets", "Install", "First run" — which never fits, so keeping it just pushes
+    the actual changelog out of the window. Drop those trailing sections first and
+    only then truncate. If nothing is left, fall back to the whole document so a
+    notes file with unusual headings behaves exactly as it did before.
+    """
+    boiler = re.search(r"^##\s+(?:Assets|Install|First run)\b", raw, re.M | re.I)
+    head = (raw[: boiler.start()] if boiler else raw).strip()
+    return (head or raw)[:500]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate signed latest.json manifest")
     parser.add_argument("--app", required=True, help="App slug (e.g. quiet)")
@@ -137,7 +153,7 @@ def main() -> int:
 
     notes = ""
     if args.notes_file and pathlib.Path(args.notes_file).is_file():
-        notes = pathlib.Path(args.notes_file).read_text(encoding="utf-8").strip()[:500]
+        notes = manifest_notes(pathlib.Path(args.notes_file).read_text(encoding="utf-8").strip())
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = pathlib.Path(tmp)
