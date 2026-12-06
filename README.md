@@ -157,7 +157,8 @@ On first launch on macOS, grant permissions in **Preferences → Advanced** (or 
 | `S` / `O` / `L` | Rectangle / Ellipse / Line | `C` | Crop |
 | `P` | Pen / Highlighter | `[` / `]` | Decrease / Increase Size |
 | `Tab` | Copy hovered `#HEX` | `⌘Z` / `⌘⇧Z` | Undo / Redo |
-| `⌘C` / `↵` | Copy to Clipboard | `⌘S` | Save to Folder |
+| `Space` / Scroll | Cycle overlapping windows | `⌘C` / `↵` | Copy to Clipboard |
+| `⌘S` | Save to Folder | `Esc` | Cancel / Dismiss |
 
 ---
 

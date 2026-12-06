@@ -147,18 +147,18 @@ export function HotkeysTab({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
                       setRecordingKey(isRecording ? null : row.key)
                     }
-                    className={`flex h-[26px] min-w-[116px] cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-all ${
+                    className={`flex h-[28px] min-w-[122px] cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-all focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/25 ${
                       isRecording
                         ? "border border-[#007AFF] bg-[#007AFF]/[0.08] text-[#0066D6] ring-[3px] ring-[#007AFF]/20"
                         : display
-                          ? "border border-black/[0.12] bg-white font-mono text-[#141416] shadow-[0_1px_1.5px_rgba(0,0,0,0.05)] hover:border-black/[0.24]"
-                          : "border border-dashed border-black/[0.2] bg-white/75 font-normal text-[#63636C] hover:border-black/[0.34] hover:text-[#2C2C30]"
+                          ? "border border-black/[0.13] bg-gradient-to-b from-white to-[#F7F7F9] font-mono text-[#141416] shadow-[0_0.5px_1.5px_rgba(0,0,0,0.06)] hover:border-black/[0.24]"
+                          : "border border-dashed border-black/[0.2] bg-white/80 font-normal text-[#63636C] hover:border-black/[0.34] hover:bg-white hover:text-[#2C2C30]"
                     }`}
                   >
                     {isRecording ? (
@@ -170,16 +170,19 @@ export function HotkeysTab({
                     )}
                   </button>
 
-                  {rawValue && !isRecording && (
-                    <button
-                      type="button"
-                      onClick={() => clearHotkey(row.key)}
-                      title="Clear shortcut"
-                      className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center rounded-md text-[#63636C] transition hover:bg-black/[0.06] hover:text-[#141416]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  <div className="flex h-[24px] w-[24px] shrink-0 items-center justify-center">
+                    {rawValue && !isRecording && (
+                      <button
+                        type="button"
+                        onClick={() => clearHotkey(row.key)}
+                        title="Clear shortcut"
+                        aria-label={`Clear ${row.label} shortcut`}
+                        className="flex h-[24px] w-[24px] cursor-pointer items-center justify-center rounded-[6px] text-[#71717A] transition hover:bg-black/[0.06] hover:text-[#141416] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]/35"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -201,9 +204,9 @@ export function HotkeysTab({
         <button
           type="button"
           onClick={resetHotkeys}
-          className="mac-btn inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 py-1 text-[12px] font-medium text-[#141416] transition"
+          className="mac-btn inline-flex h-[28px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] font-medium text-[#141416] transition"
         >
-          <RotateCcw className="h-3 w-3" />
+          <RotateCcw className="h-3 w-3 text-[#52525B]" />
           <span>Defaults</span>
         </button>
       </div>

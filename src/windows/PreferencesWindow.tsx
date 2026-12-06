@@ -303,7 +303,7 @@ export function PreferencesWindow() {
           />
         </div>
 
-        <nav className="flex items-center gap-0.5">
+        <nav className="flex items-center gap-0.5" role="tablist" aria-label="Preferences sections">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -311,14 +311,16 @@ export function PreferencesWindow() {
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex w-[66px] flex-col items-center gap-[3px] rounded-[8px] py-[5px] transition-all duration-150 ${
+                className={`flex w-[68px] cursor-pointer flex-col items-center gap-[3.5px] rounded-[8px] py-[5.5px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]/35 ${
                   active
-                    ? "bg-white text-[#0066D6] shadow-[0_1px_3px_rgba(0,0,0,0.09),0_0.5px_1px_rgba(0,0,0,0.06)]"
-                    : "text-[#48484F] hover:bg-black/[0.05] hover:text-[#141416]"
+                    ? "bg-white text-[#0066D6] ring-1 ring-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08),0_0.5px_1px_rgba(0,0,0,0.05)]"
+                    : "text-[#48484F] hover:bg-black/[0.05] hover:text-[#141416] active:bg-black/[0.08]"
                 }`}
               >
-                <Icon className="h-[18px] w-[18px] stroke-[1.65]" />
+                <Icon className="h-[17px] w-[17px] stroke-[1.7]" />
                 <span
                   className={`text-[11px] leading-none tracking-[-0.005em] ${
                     active ? "font-medium" : "font-normal"

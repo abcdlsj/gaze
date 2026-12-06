@@ -17,7 +17,8 @@ use objc2_app_kit::{
     NSWorkspaceActiveSpaceDidChangeNotification,
 };
 use objc2_core_foundation::{
-    CFData, CFDictionary, CFNumber, CFNumberType, CFRetained, CFString, CGPoint, CGRect, CGSize,
+    CFBoolean, CFData, CFDictionary, CFNumber, CFNumberType, CFRetained, CFString, CGPoint, CGRect,
+    CGSize,
 };
 #[allow(deprecated)]
 use objc2_core_graphics::{
@@ -447,6 +448,87 @@ pub fn cg_image_to_rgba(cg_image: &CGImage, force_opaque: bool) -> Result<RgbaIm
         .ok_or_else(|| "Failed to build RgbaImage from CGImage".to_string())
 }
 
+fn is_ignored_window_owner(app_name: &str) -> bool {
+    app_name.is_empty()
+        || app_name.eq_ignore_ascii_case("Window Server")
+        || app_name.eq_ignore_ascii_case("Dock")
+        || app_name.eq_ignore_ascii_case("DockHelper")
+        || app_name.eq_ignore_ascii_case("Control Center")
+        || app_name.eq_ignore_ascii_case("ControlStrip")
+        || app_name.eq_ignore_ascii_case("Wallpaper")
+        || app_name.eq_ignore_ascii_case("WallpaperAgent")
+        || app_name.eq_ignore_ascii_case("SystemUIServer")
+        || app_name.eq_ignore_ascii_case("WindowManager")
+        || app_name.eq_ignore_ascii_case("NotificationCenter")
+        || app_name.eq_ignore_ascii_case("Notification Center")
+        || app_name.eq_ignore_ascii_case("Spotlight")
+        || app_name.eq_ignore_ascii_case("TextInputMenuAgent")
+        || app_name.eq_ignore_ascii_case("CursorUIViewService")
+        || app_name.eq_ignore_ascii_case("AutoFill")
+        || app_name.eq_ignore_ascii_case("UniversalControl")
+        || app_name.eq_ignore_ascii_case("OSDUIHelper")
+        || app_name.eq_ignore_ascii_case("Siri")
+        || app_name.eq_ignore_ascii_case("AccessibilityVisualsAgent")
+        || app_name.eq_ignore_ascii_case("CoreServicesUIAgent")
+        || app_name.eq_ignore_ascii_case("loginwindow")
+        || app_name.eq_ignore_ascii_case("ScreenCapture")
+        || app_name.eq_ignore_ascii_case("Screenshot")
+}
+
+/// Decides whether a clipped window on a display is a real user-selectable window rather than
+/// a desktop backdrop, system chrome, or full-screen transparent floating overlay.
+fn should_include_display_window(
+    app_name: &str,
+    title: &str,
+    layer: i32,
+    cw: i32,
+    ch: i32,
+    mon_w: i32,
+    mon_h: i32,
+) -> bool {
+    if cw < 32 || ch < 32 {
+        return false;
+    }
+    if !(0..20).contains(&layer) || is_ignored_window_owner(app_name) {
+        return false;
+    }
+    // Finder's desktop backdrop window has an empty title and spans the display (with or without menubar).
+    if app_name.eq_ignore_ascii_case("Finder")
+        && title.is_empty()
+        && (layer != 0 || (cw >= mon_w - 2 && ch >= mon_h - 48))
+    {
+        return false;
+    }
+    // Untitled floating/overlay layers that cover nearly the entire display (e.g. window-manager
+    // scrims, Electron/Chrome/Zoom helper overlays) would otherwise swallow every real window below.
+    if layer > 0 && title.is_empty() && cw >= mon_w - 8 && ch >= mon_h - 60 {
+        return false;
+    }
+    true
+}
+
+/// Removes duplicate same-app windows that occupy the exact same display rectangle, preferring
+/// the titled entry when one has a window title and the other is an untitled wrapper.
+fn dedupe_display_windows(windows: Vec<WindowRect>) -> Vec<WindowRect> {
+    let mut out: Vec<WindowRect> = Vec::with_capacity(windows.len());
+    for w in windows {
+        if let Some(existing) = out.iter_mut().find(|e| {
+            e.x == w.x
+                && e.y == w.y
+                && e.width == w.width
+                && e.height == w.height
+                && e.app_name.eq_ignore_ascii_case(&w.app_name)
+        }) {
+            if existing.title.is_empty() && !w.title.is_empty() {
+                *existing = w;
+            }
+            continue;
+        }
+        out.push(w);
+    }
+    out
+}
+
 /// Single-pass window enumeration via `CGWindowListCopyWindowInfo` (< 1ms) bucketed across all displays.
 fn enumerate_windows_for_displays(displays: &[MacDisplayInfo]) -> Vec<Vec<WindowRect>> {
     let mut per_display: Vec<Vec<WindowRect>> = vec![Vec::new(); displays.len()];
@@ -467,6 +549,8 @@ fn enumerate_windows_for_displays(displays: &[MacDisplayInfo]) -> Vec<Vec<Window
     let key_alpha = CFString::from_static_str("kCGWindowAlpha");
     let key_bounds = CFString::from_static_str("kCGWindowBounds");
     let key_sharing = CFString::from_static_str("kCGWindowSharingState");
+    let key_onscreen = CFString::from_static_str("kCGWindowIsOnscreen");
+    let key_memory = CFString::from_static_str("kCGWindowMemoryUsage");
 
     let count = cf_array.count();
     for i in 0..count {
@@ -480,25 +564,25 @@ fn enumerate_windows_for_displays(displays: &[MacDisplayInfo]) -> Vec<Vec<Window
             if dict_i32(dict, &key_pid) == Some(self_pid) {
                 continue;
             }
+            if dict_bool(dict, &key_onscreen) == Some(false) {
+                continue;
+            }
             if dict_i32(dict, &key_sharing) == Some(0) {
+                continue;
+            }
+            if dict_i64(dict, &key_memory) == Some(0) {
                 continue;
             }
             if dict_f64(dict, &key_alpha).unwrap_or(1.0) <= 0.01 {
                 continue;
             }
             let layer = dict_i32(dict, &key_layer).unwrap_or(0);
-            if !(0..24).contains(&layer) {
+            if !(0..20).contains(&layer) {
                 continue;
             }
 
             let app_name = dict_string(dict, &key_owner).unwrap_or_default();
-            if app_name.is_empty()
-                || app_name.eq_ignore_ascii_case("Window Server")
-                || app_name.eq_ignore_ascii_case("Dock")
-                || app_name.eq_ignore_ascii_case("Control Center")
-                || app_name.eq_ignore_ascii_case("Wallpaper")
-                || app_name.eq_ignore_ascii_case("SystemUIServer")
-            {
+            if is_ignored_window_owner(&app_name) {
                 continue;
             }
 
@@ -533,14 +617,7 @@ fn enumerate_windows_for_displays(displays: &[MacDisplayInfo]) -> Vec<Vec<Window
                 let cy2 = (rel_y1 + raw_h).clamp(0, mon_h);
                 let cw = cx2 - cx1;
                 let ch = cy2 - cy1;
-                if cw < 32 || ch < 32 {
-                    continue;
-                }
-                if app_name.eq_ignore_ascii_case("Finder")
-                    && title.is_empty()
-                    && cw >= mon_w - 2
-                    && ch >= mon_h - 2
-                {
+                if !should_include_display_window(&app_name, &title, layer, cw, ch, mon_w, mon_h) {
                     continue;
                 }
                 per_display[d_idx].push(WindowRect {
@@ -557,6 +634,9 @@ fn enumerate_windows_for_displays(displays: &[MacDisplayInfo]) -> Vec<Vec<Window
     }
 
     per_display
+        .into_iter()
+        .map(dedupe_display_windows)
+        .collect()
 }
 
 /// Single-display helper kept for cross-module callers.
@@ -596,6 +676,27 @@ unsafe fn dict_i32(dict: &CFDictionary, key: &CFString) -> Option<i32> {
     } else {
         None
     }
+}
+
+unsafe fn dict_i64(dict: &CFDictionary, key: &CFString) -> Option<i64> {
+    let ptr = dict_value(dict, key) as *const CFNumber;
+    if ptr.is_null() {
+        return None;
+    }
+    let mut val = 0i64;
+    if (*ptr).value(CFNumberType::SInt64Type, (&mut val as *mut i64).cast()) {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+unsafe fn dict_bool(dict: &CFDictionary, key: &CFString) -> Option<bool> {
+    let ptr = dict_value(dict, key) as *const CFBoolean;
+    if ptr.is_null() {
+        return None;
+    }
+    Some((*ptr).value())
 }
 
 unsafe fn dict_f64(dict: &CFDictionary, key: &CFString) -> Option<f64> {
@@ -691,7 +792,7 @@ enum DragHandle {
     W,
 }
 
-const DRAG_THRESHOLD_PT: f64 = 4.0;
+const DRAG_THRESHOLD_PT: f64 = 6.0;
 const HANDLE_HIT_RADIUS: f64 = 10.0;
 const LOUPE_W: f64 = 136.0;
 const LOUPE_H: f64 = 160.0;
@@ -982,15 +1083,44 @@ fn toolbar_idx_for_tool(tool: &str) -> Option<usize> {
         .position(|i| matches!(i.action, Some(ToolbarAction::Tool(t)) if t == key))
 }
 
-fn find_window_at(windows: &[WindowRect], mx: f64, my: f64) -> Option<WindowRect> {
-    for w in windows {
-        let wx = w.x as f64;
-        let wy = w.y as f64;
-        if mx >= wx && mx <= wx + w.width as f64 && my >= wy && my <= wy + w.height as f64 {
-            return Some(w.clone());
+fn window_contains_point(w: &WindowRect, mx: f64, my: f64) -> bool {
+    let wx = w.x as f64;
+    let wy = w.y as f64;
+    mx >= wx && mx <= wx + w.width as f64 && my >= wy && my <= wy + w.height as f64
+}
+
+fn find_windows_at(windows: &[WindowRect], mx: f64, my: f64) -> Vec<WindowRect> {
+    windows
+        .iter()
+        .filter(|w| window_contains_point(w, mx, my))
+        .cloned()
+        .collect()
+}
+
+fn find_window_at_depth(
+    windows: &[WindowRect],
+    mx: f64,
+    my: f64,
+    preferred_id: Option<u32>,
+    depth: usize,
+) -> (Option<WindowRect>, usize, usize) {
+    let stack = find_windows_at(windows, mx, my);
+    let count = stack.len();
+    if count == 0 {
+        return (None, 0, 0);
+    }
+    if let Some(pid) = preferred_id {
+        if let Some(idx) = stack.iter().position(|w| w.id == pid) {
+            return (Some(stack[idx].clone()), idx, count);
         }
     }
-    None
+    let clamped = depth % count;
+    (Some(stack[clamped].clone()), clamped, count)
+}
+
+#[allow(dead_code)]
+fn find_window_at(windows: &[WindowRect], mx: f64, my: f64) -> Option<WindowRect> {
+    find_window_at_depth(windows, mx, my, None, 0).0
 }
 
 fn rgb_to_hex(r: u8, g: u8, b: u8) -> String {
@@ -1227,6 +1357,13 @@ define_class!(
         #[unsafe(method(rightMouseDown:))]
         fn right_mouse_down(&self, _event: &NSEvent) {
             with_controller(|ctrl| ctrl.on_right_click());
+        }
+
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            let delta_y = event.scrollingDeltaY();
+            let idx = self.ivars().display_idx.get();
+            with_controller(|ctrl| ctrl.on_scroll_wheel(idx, delta_y));
         }
 
         #[unsafe(method(keyDown:))]
@@ -1704,9 +1841,13 @@ struct OverlayController {
     cursor_inside: bool,
     hover_hex: String,
     hovered_window: Option<(usize, WindowRect)>,
+    hovered_window_depth: usize,
+    hovered_window_count: usize,
+    scroll_wheel_accum: f64,
     selection: Option<LockedSelection>,
     drag: Option<DragState>,
     hovered_action_idx: Option<usize>,
+    pressed_action_idx: Option<usize>,
     /// Set once an annotation tool is picked: the selection is frozen and the in-place
     /// webview editor takes over input. `None` while the user is still selecting.
     inplace: Option<InplaceHandoff>,
@@ -1784,9 +1925,13 @@ impl OverlayController {
             cursor_inside: false,
             hover_hex: "#000000".to_string(),
             hovered_window: None,
+            hovered_window_depth: 0,
+            hovered_window_count: 0,
+            scroll_wheel_accum: 0.0,
             selection: None,
             drag: None,
             hovered_action_idx: None,
+            pressed_action_idx: None,
             inplace: None,
             toast_text: None,
             toast_seq: 0,
@@ -1820,6 +1965,10 @@ impl OverlayController {
         self.selection = None;
         self.drag = None;
         self.hovered_action_idx = None;
+        self.pressed_action_idx = None;
+        self.hovered_window_depth = 0;
+        self.hovered_window_count = 0;
+        self.scroll_wheel_accum = 0.0;
         self.toast_text = None;
         if let Some(prev) = self.inplace.take() {
             if let Some(win) = self.app.get_webview_window(&prev.label) {
@@ -1887,12 +2036,22 @@ impl OverlayController {
         self.cursor_display_idx = active_idx;
         self.cursor_local = local_pt;
         self.cursor_inside = inside;
-        self.hovered_window = if inside {
-            find_window_at(&self.panels[active_idx].windows, local_pt.0, local_pt.1)
-                .map(|w| (active_idx, w))
+        if inside {
+            let (win, depth, count) = find_window_at_depth(
+                &self.panels[active_idx].windows,
+                local_pt.0,
+                local_pt.1,
+                None,
+                0,
+            );
+            self.hovered_window = win.map(|w| (active_idx, w));
+            self.hovered_window_depth = depth;
+            self.hovered_window_count = count;
         } else {
-            None
-        };
+            self.hovered_window = None;
+            self.hovered_window_depth = 0;
+            self.hovered_window_count = 0;
+        }
 
         // Synchronously commit all visual layers BEFORE showing panels so Frame 1 is 100% ready!
         self.sync_all_panels();
@@ -1907,6 +2066,7 @@ impl OverlayController {
 
         // Order all panels front across all displays simultaneously.
         for dp in &self.panels {
+            dp.panel.setIgnoresMouseEvents(false);
             dp.panel.orderFrontRegardless();
         }
 
@@ -1937,7 +2097,11 @@ impl OverlayController {
         self.drag = None;
         self.selection = None;
         self.hovered_window = None;
+        self.hovered_window_depth = 0;
+        self.hovered_window_count = 0;
+        self.scroll_wheel_accum = 0.0;
         self.hovered_action_idx = None;
+        self.pressed_action_idx = None;
         self.toast_text = None;
         clear_hud_snapshot();
         self.remove_key_monitors();
@@ -1965,6 +2129,7 @@ impl OverlayController {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         for dp in &mut self.panels {
+            dp.panel.setIgnoresMouseEvents(false);
             dp.panel.orderOut(None);
             dp.clear_backdrop();
             dp.badge_view.setHidden(true);
@@ -2105,15 +2270,29 @@ impl OverlayController {
             return;
         }
 
-        // Live window hover auto-detection.
-        let hit = find_window_at(&self.panels[display_idx].windows, x, y).map(|w| (display_idx, w));
+        // Live window hover auto-detection (preserving depth-cycled choice while pointer stays inside it).
+        let preferred_id = if !switched_display && self.hovered_window_depth > 0 {
+            self.hovered_window
+                .as_ref()
+                .filter(|(d, _)| *d == display_idx)
+                .map(|(_, w)| w.id)
+        } else {
+            None
+        };
+        let (hit_win, next_depth, next_count) =
+            find_window_at_depth(&self.panels[display_idx].windows, x, y, preferred_id, 0);
+        let hit = hit_win.map(|w| (display_idx, w));
         let hover_changed = switched_display
+            || next_depth != self.hovered_window_depth
+            || next_count != self.hovered_window_count
             || match (&self.hovered_window, &hit) {
                 (Some((d1, w1)), Some((d2, w2))) => d1 != d2 || w1.id != w2.id,
                 (None, None) => false,
                 _ => true,
             };
         self.hovered_window = hit;
+        self.hovered_window_depth = next_depth;
+        self.hovered_window_count = next_count;
 
         if hover_changed {
             self.sync_all_panels();
@@ -2132,12 +2311,25 @@ impl OverlayController {
         self.cursor_local = (x, y);
         self.cursor_inside = true;
 
-        // 1. Check floating action bar click first.
+        // 1. Check floating action bar press first (fire on mouseUp so in-place handoff never
+        // steals key focus while the mouse button is still held down).
+        self.pressed_action_idx = None;
         if let Some(sel) = &self.selection {
             if sel.display_idx == display_idx {
                 if let Some(placement) = self.panels[display_idx].action_bar_placement {
                     if let Some(btn_idx) = hit_test_action_bar(placement, x, y) {
-                        self.trigger_toolbar_item(btn_idx);
+                        if TOOLBAR_ITEMS
+                            .get(btn_idx)
+                            .and_then(|i| i.action)
+                            .is_some_and(toolbar_item_enabled)
+                        {
+                            self.pressed_action_idx = Some(btn_idx);
+                            self.hovered_action_idx = Some(btn_idx);
+                            self.publish_hud_snapshot();
+                            self.panels[display_idx]
+                                .action_bar_view
+                                .setNeedsDisplay(true);
+                        }
                         return;
                     }
                     if point_in_toolbar_pill(placement, x, y) {
@@ -2203,8 +2395,13 @@ impl OverlayController {
             self.hovered_action_idx = None;
         }
 
-        // 3. Unified Snipaste interaction: wait >= 4pt for area drag, or snap to window on mouseUp.
-        let hit = find_window_at(&self.panels[display_idx].windows, x, y);
+        // 3. Unified Snipaste interaction: wait >= 6pt for area drag, or snap to hovered window on mouseUp.
+        let hit = self
+            .hovered_window
+            .as_ref()
+            .filter(|(d, w)| *d == display_idx && window_contains_point(w, x, y))
+            .map(|(_, w)| w.clone())
+            .or_else(|| find_window_at(&self.panels[display_idx].windows, x, y));
         self.drag = Some(DragState {
             display_idx,
             handle: DragHandle::Pending,
@@ -2222,6 +2419,24 @@ impl OverlayController {
 
     fn on_mouse_dragged(&mut self, display_idx: usize, x: f64, y: f64) {
         if !self.active || self.inplace.is_some() {
+            return;
+        }
+        if let Some(pressed) = self.pressed_action_idx {
+            if let Some(sel) = &self.selection {
+                if sel.display_idx == display_idx {
+                    let over = self.panels[display_idx]
+                        .action_bar_placement
+                        .and_then(|p| hit_test_action_bar(p, x, y))
+                        .filter(|&idx| idx == pressed);
+                    if over != self.hovered_action_idx {
+                        self.hovered_action_idx = over;
+                        self.publish_hud_snapshot();
+                        self.panels[display_idx]
+                            .action_bar_view
+                            .setNeedsDisplay(true);
+                    }
+                }
+            }
             return;
         }
         let Some(mut drag) = self.drag.clone() else {
@@ -2319,8 +2534,22 @@ impl OverlayController {
         self.apply_current_cursor();
     }
 
-    fn on_mouse_up(&mut self, _display_idx: usize, _x: f64, _y: f64) {
+    fn on_mouse_up(&mut self, display_idx: usize, x: f64, y: f64) {
         if !self.active || self.inplace.is_some() {
+            return;
+        }
+        if let Some(pressed) = self.pressed_action_idx.take() {
+            let still_over = self
+                .selection
+                .as_ref()
+                .filter(|sel| sel.display_idx == display_idx)
+                .and_then(|_| self.panels.get(display_idx))
+                .and_then(|dp| dp.action_bar_placement)
+                .and_then(|p| hit_test_action_bar(p, x, y))
+                == Some(pressed);
+            if still_over {
+                self.trigger_toolbar_item(pressed);
+            }
             return;
         }
         let Some(drag) = self.drag.take() else {
@@ -2412,6 +2641,60 @@ impl OverlayController {
         self.dismiss(true);
     }
 
+    fn cycle_hovered_window(&mut self, step: isize) {
+        if !self.active
+            || self.inplace.is_some()
+            || self.selection.is_some()
+            || self.drag.is_some()
+            || !self.cursor_inside
+            || self.cursor_display_idx >= self.panels.len()
+        {
+            return;
+        }
+        let d_idx = self.cursor_display_idx;
+        let (x, y) = self.cursor_local;
+        let stack = find_windows_at(&self.panels[d_idx].windows, x, y);
+        let count = stack.len();
+        if count <= 1 {
+            return;
+        }
+        let cur = self
+            .hovered_window
+            .as_ref()
+            .filter(|(d, _)| *d == d_idx)
+            .and_then(|(_, w)| stack.iter().position(|cand| cand.id == w.id))
+            .unwrap_or(self.hovered_window_depth % count);
+        let next = ((cur as isize + step).rem_euclid(count as isize)) as usize;
+        self.hovered_window = Some((d_idx, stack[next].clone()));
+        self.hovered_window_depth = next;
+        self.hovered_window_count = count;
+        self.sync_all_panels();
+        self.apply_current_cursor();
+    }
+
+    fn on_scroll_wheel(&mut self, display_idx: usize, delta_y: f64) {
+        if !self.active
+            || self.inplace.is_some()
+            || self.selection.is_some()
+            || self.drag.is_some()
+            || display_idx >= self.panels.len()
+        {
+            return;
+        }
+        if delta_y.abs() < 0.05 {
+            return;
+        }
+        self.scroll_wheel_accum += delta_y;
+        const THRESHOLD: f64 = 12.0;
+        if self.scroll_wheel_accum >= THRESHOLD {
+            self.scroll_wheel_accum = 0.0;
+            self.cycle_hovered_window(-1);
+        } else if self.scroll_wheel_accum <= -THRESHOLD {
+            self.scroll_wheel_accum = 0.0;
+            self.cycle_hovered_window(1);
+        }
+    }
+
     fn on_key_down(&mut self, event: &NSEvent) -> bool {
         if !self.active {
             return false;
@@ -2442,6 +2725,13 @@ impl OverlayController {
                 let hex = self.hover_hex.clone();
                 let _ = crate::clipboard::copy_text(&hex);
                 self.show_toast(format!("Copied {hex}"));
+                true
+            }
+            // Space -> cycle stacked windows under cursor (Shift+Space cycles backwards)
+            49 => {
+                if self.selection.is_none() && self.drag.is_none() {
+                    self.cycle_hovered_window(if has_shift { -1 } else { 1 });
+                }
                 true
             }
             // Backspace / Forward Delete -> clear selection
@@ -2770,6 +3060,8 @@ impl OverlayController {
         if ns_win.animationBehavior() != NSWindowAnimationBehavior::None {
             ns_win.setAnimationBehavior(NSWindowAnimationBehavior::None);
         }
+        ns_win.setIgnoresMouseEvents(false);
+        ns_win.setAcceptsMouseMovedEvents(true);
     }
 
     /// Called once the webview painted the frozen crop + toolbar: put it above the native
@@ -2789,9 +3081,22 @@ impl OverlayController {
         let Some(win) = self.app.get_webview_window(label) else {
             return;
         };
+        // Stop the native overlay panels underneath from ever intercepting pointer hits while
+        // the in-place editor webview owns input.
+        for dp in &self.panels {
+            dp.panel.setIgnoresMouseEvents(true);
+        }
+        if !has_other_visible_window_on_different_space(&self.app) {
+            #[allow(deprecated)]
+            let _ = NSRunningApplication::currentApplication()
+                .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+        }
         if let Ok(ptr) = win.ns_window() {
             if !ptr.is_null() {
                 let ns_win = unsafe { &*(ptr as *const NSWindow) };
+                ns_win.setIgnoresMouseEvents(false);
+                ns_win.setAcceptsMouseMovedEvents(true);
+                ns_win.makeKeyAndOrderFront(None);
                 ns_win.orderFrontRegardless();
                 if !ns_win.isKeyWindow() {
                     ns_win.makeKeyWindow();
@@ -3264,7 +3569,17 @@ impl OverlayController {
                 self.panels[idx].border_inner.setHidden(false);
 
                 self.panels[idx].update_corners_path(r);
-                let size_str = format!("{} × {}", win.width, win.height);
+                let size_str = if self.hovered_window_count > 1 {
+                    format!(
+                        "{} × {} · {}/{}",
+                        win.width,
+                        win.height,
+                        self.hovered_window_depth + 1,
+                        self.hovered_window_count
+                    )
+                } else {
+                    format!("{} × {}", win.width, win.height)
+                };
                 self.panels[idx].update_badge(r, &win.app_name, &size_str, false);
             } else {
                 // Full display highlight fallback.
@@ -4334,5 +4649,122 @@ mod tests {
             assert_eq!(snap.active_tool_idx, Some(6));
         });
         clear_hud_snapshot();
+    }
+
+    #[test]
+    fn window_filter_rejects_system_overlays_and_ghost_layers() {
+        // Real app window on normal layer is kept.
+        assert!(should_include_display_window(
+            "Xcode",
+            "Gaze.xcodeproj",
+            0,
+            1200,
+            800,
+            1512,
+            982,
+        ));
+        // Real maximized app at layer 0 (even untitled) is kept.
+        assert!(should_include_display_window(
+            "Terminal", "", 0, 1512, 949, 1512, 982,
+        ));
+        // System overlay / Stage Manager / NotificationCenter owners are rejected.
+        assert!(!should_include_display_window(
+            "WindowManager",
+            "",
+            0,
+            1512,
+            982,
+            1512,
+            982,
+        ));
+        assert!(!should_include_display_window(
+            "NotificationCenter",
+            "",
+            3,
+            400,
+            600,
+            1512,
+            982,
+        ));
+        // Finder desktop window clipped below menu bar is rejected.
+        assert!(!should_include_display_window(
+            "Finder", "", 0, 1512, 949, 1512, 982,
+        ));
+        // Untitled full-screen floating overlay at layer > 0 is rejected, while a real floating panel is kept.
+        assert!(!should_include_display_window(
+            "Google Chrome",
+            "",
+            3,
+            1512,
+            949,
+            1512,
+            982,
+        ));
+        assert!(should_include_display_window(
+            "Picture in Picture",
+            "Video",
+            3,
+            420,
+            240,
+            1512,
+            982,
+        ));
+        // Layer >= 20 chrome is rejected.
+        assert!(!should_include_display_window(
+            "MenuHelper",
+            "Bar",
+            20,
+            300,
+            200,
+            1512,
+            982,
+        ));
+    }
+
+    #[test]
+    fn dedupe_and_stacked_window_depth_selection() {
+        let windows = dedupe_display_windows(vec![
+            WindowRect {
+                id: 1,
+                app_name: "Chrome".to_string(),
+                title: "".to_string(),
+                x: 100,
+                y: 100,
+                width: 800,
+                height: 600,
+            },
+            WindowRect {
+                id: 2,
+                app_name: "Chrome".to_string(),
+                title: "Docs".to_string(),
+                x: 100,
+                y: 100,
+                width: 800,
+                height: 600,
+            },
+            WindowRect {
+                id: 3,
+                app_name: "Terminal".to_string(),
+                title: "zsh".to_string(),
+                x: 120,
+                y: 120,
+                width: 700,
+                height: 500,
+            },
+        ]);
+        // Duplicate same-bounds Chrome wrapper collapsed, keeping the titled entry.
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].id, 2);
+        assert_eq!(windows[0].title, "Docs");
+
+        // Overlapping stack at (200, 200) returns both windows in z-order and respects depth/preferred_id.
+        let (first, depth0, count) = find_window_at_depth(&windows, 200.0, 200.0, None, 0);
+        assert_eq!(count, 2);
+        assert_eq!(depth0, 0);
+        assert_eq!(first.unwrap().id, 2);
+
+        let (second, depth1, _) = find_window_at_depth(&windows, 200.0, 200.0, Some(3), 0);
+        assert_eq!(depth1, 1);
+        assert_eq!(second.unwrap().id, 3);
     }
 }

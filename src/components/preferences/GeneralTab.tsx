@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown, Folder } from "lucide-react";
 import type {
   AfterAreaCrop,
   AppSettings,
@@ -8,90 +8,11 @@ import type {
   ThumbnailAutoHide,
   WindowBackground,
 } from "../../types";
+import { MacCheckbox, MacRadio, TooltipBadge } from "./controls";
 
 interface Props {
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
-}
-
-function TooltipBadge({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span
-      className="relative inline-flex items-center"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <span className="inline-flex h-[16px] w-[16px] cursor-default items-center justify-center rounded-full bg-[#E8E8EC] text-[10.5px] font-semibold text-[#3F3F46] transition hover:bg-[#DCDCE2]">
-        ?
-      </span>
-      {open && (
-        <span className="animate-pop-in pointer-events-none absolute left-1/2 top-full z-50 mt-1 w-52 -translate-x-1/2 rounded-lg border border-black/[0.1] bg-white/95 px-2.5 py-1.5 text-[11.5px] leading-snug text-[#2C2C30] shadow-[0_6px_20px_rgba(0,0,0,0.12)] backdrop-blur-md">
-          {text}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** Authentic macOS soft-filled radio button */
-function MacRadio({
-  checked,
-  label,
-  onClick,
-}: {
-  checked: boolean;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group inline-flex cursor-pointer items-center gap-[6px] text-[12.5px] text-[#141416]"
-    >
-      <span
-        className={`flex h-[15px] w-[15px] items-center justify-center rounded-full transition-all duration-150 ${
-          checked
-            ? "mac-blue-fill"
-            : "bg-[#E2E2E8] group-hover:bg-[#D5D5DD]"
-        }`}
-      >
-        {checked && <span className="h-[5.5px] w-[5.5px] rounded-full bg-white shadow-2xs" />}
-      </span>
-      <span>{label}</span>
-    </button>
-  );
-}
-
-/** Authentic macOS soft-filled checkbox */
-function MacCheckbox({
-  checked,
-  label,
-  onClick,
-}: {
-  checked: boolean;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group inline-flex cursor-pointer items-center gap-[6px] text-[12.5px] text-[#141416]"
-    >
-      <span
-        className={`flex h-[15px] w-[15px] items-center justify-center rounded-[4px] transition-all duration-150 ${
-          checked
-            ? "mac-blue-fill text-white"
-            : "bg-[#E2E2E8] group-hover:bg-[#D5D5DD]"
-        }`}
-      >
-        {checked && <Check className="h-[10px] w-[10px] stroke-[3.2]" />}
-      </span>
-      <span>{label}</span>
-    </button>
-  );
 }
 
 /** Crisp macOS mini window preview cards */
@@ -116,14 +37,15 @@ function MiniWindowCard({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onSelect}
-      className="group flex w-full cursor-pointer flex-col items-center gap-1 focus:outline-none"
+      className="group flex w-full cursor-pointer flex-col items-center gap-1.5 rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]/40 focus-visible:ring-offset-2"
     >
       <div
-        className={`relative h-[56px] w-full overflow-hidden rounded-[8px] transition-all duration-150 ${
+        className={`relative h-[56px] w-full overflow-hidden rounded-[8px] transition-all duration-150 group-active:scale-[0.98] ${
           selected
-            ? "ring-[2px] ring-[#007AFF] shadow-[0_2px_8px_rgba(0,122,255,0.2)]"
-            : "ring-1 ring-black/[0.11] shadow-[0_1px_2px_rgba(0,0,0,0.04)] group-hover:ring-black/[0.22]"
+            ? "ring-[2px] ring-[#007AFF] shadow-[0_2px_10px_rgba(0,122,255,0.22)]"
+            : "ring-1 ring-black/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.04)] group-hover:ring-black/[0.26]"
         }`}
       >
         {mode === "wallpaper" && (
@@ -245,16 +167,24 @@ export function GeneralTab({ settings, onChange }: Props) {
         </span>
         <TooltipBadge text="Background style for window captures." />
         {settings.window_background === "solid_color" && (
-          <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#F4F4F6] px-2 py-0.5 text-[11px] font-medium text-[#2C2C30] ring-1 ring-black/[0.08]">
-            <span>Color</span>
-            <input
-              type="color"
-              value={settings.solid_background_color}
-              onChange={(e) =>
-                onChange({ solid_background_color: e.target.value })
-              }
-              className="h-3.5 w-3.5 cursor-pointer rounded-full border-0 bg-transparent p-0"
-            />
+          <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-black/[0.1] bg-[#F6F6F8] py-0.5 pl-1.5 pr-2 text-[11px] font-medium text-[#2C2C30] transition hover:border-black/[0.2] hover:bg-[#EFEFF3]">
+            <span
+              className="relative inline-block h-3.5 w-3.5 overflow-hidden rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.18)]"
+              style={{ backgroundColor: settings.solid_background_color }}
+            >
+              <input
+                type="color"
+                aria-label="Solid background color"
+                value={settings.solid_background_color}
+                onChange={(e) =>
+                  onChange({ solid_background_color: e.target.value })
+                }
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </span>
+            <span className="font-mono text-[10.5px] uppercase tracking-tight text-[#3F3F46]">
+              {settings.solid_background_color}
+            </span>
           </label>
         )}
       </div>
@@ -276,23 +206,29 @@ export function GeneralTab({ settings, onChange }: Props) {
       <div className="my-3 h-px bg-black/[0.08]" />
 
       {/* Folder / Format / Retina */}
-      <div className="grid grid-cols-[136px_1fr] items-center gap-x-3 gap-y-2">
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+      <div className="grid grid-cols-[132px_1fr] items-center gap-x-3.5 gap-y-2.5">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Save folder
         </div>
         <button
           type="button"
           onClick={() => void pickFolder()}
           title={settings.screenshots_folder}
-          className="mac-btn flex h-[26px] w-full min-w-0 cursor-pointer items-center rounded-[6px] px-2.5 text-left font-mono text-[11.5px] font-normal text-[#141416] transition"
+          className="mac-btn group flex h-[28px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-[6px] px-2.5 text-left transition"
         >
-          <span className="truncate">{folderDisplay}</span>
+          <Folder className="h-3.5 w-3.5 shrink-0 text-[#63636C] transition group-hover:text-[#0066D6]" />
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-[#141416]">
+            {folderDisplay}
+          </span>
+          <span className="shrink-0 text-[11px] font-medium text-[#63636C] transition group-hover:text-[#141416]">
+            Choose…
+          </span>
         </button>
 
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Format
         </div>
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-4" role="radiogroup" aria-label="Save format">
           <MacRadio
             checked={settings.save_format === "png"}
             label="PNG"
@@ -306,7 +242,7 @@ export function GeneralTab({ settings, onChange }: Props) {
           <TooltipBadge text="PNG for UI/transparency, JPEG for large photos." />
         </div>
 
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Retina resize
         </div>
         <div>
@@ -323,13 +259,15 @@ export function GeneralTab({ settings, onChange }: Props) {
       <div className="my-3 h-px bg-black/[0.08]" />
 
       {/* Scrolling settings */}
-      <div className="grid grid-cols-[136px_1fr] items-center gap-x-3 gap-y-2">
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+      <div className="grid grid-cols-[132px_1fr] items-center gap-x-3.5 gap-y-2.5">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Scroll max height
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="inline-flex h-[28px] w-[114px] items-center rounded-[6px] border border-black/[0.16] bg-white px-2 shadow-[inset_0_0.5px_1.5px_rgba(0,0,0,0.05)] transition hover:border-black/[0.24] focus-within:border-[#007AFF] focus-within:ring-[3px] focus-within:ring-[#007AFF]/20">
           <input
             type="text"
+            inputMode="numeric"
+            aria-label="Scroll max height in pixels"
             value={heightDraft}
             onChange={(e) => setHeightDraft(e.target.value)}
             onBlur={commitMaxHeight}
@@ -338,44 +276,52 @@ export function GeneralTab({ settings, onChange }: Props) {
                 commitMaxHeight();
               }
             }}
-            className="h-[25px] w-[88px] rounded-[6px] border border-black/[0.16] bg-white px-2 text-right text-[12.5px] tabular-nums text-[#141416] shadow-[inset_0_0.5px_1.5px_rgba(0,0,0,0.05)] outline-none transition focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20"
+            className="w-full min-w-0 bg-transparent text-right font-mono text-[12px] tabular-nums text-[#141416] outline-none"
           />
-          <span className="text-[12.5px] text-[#2C2C30]">px</span>
+          <span className="ml-1.5 shrink-0 select-none text-[11px] font-medium text-[#63636C]">
+            px
+          </span>
         </div>
 
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Scroll speed
         </div>
-        <div className="flex flex-col pt-0.5">
-          <input
-            type="range"
-            min={1}
-            max={100}
-            value={speedPct}
-            onChange={(e) =>
-              onChange({ scrolling_speed: Number(e.target.value) })
-            }
-            className="gaze-slider w-full"
-            style={{
-              background: `linear-gradient(to right, #007AFF 0%, #007AFF ${speedPct}%, #E5E5EA ${speedPct}%, #E5E5EA 100%)`,
-            }}
-          />
-          <div className="mt-1 flex justify-between px-1.5">
-            {[0, 1, 2, 3].map((tick) => (
-              <span
-                key={tick}
-                className="h-[3px] w-[1.5px] rounded-full bg-black/[0.18]"
-              />
-            ))}
+        <div className="flex items-center gap-2.5">
+          <div className="flex flex-1 flex-col pt-1">
+            <input
+              type="range"
+              aria-label="Scroll speed"
+              min={1}
+              max={100}
+              value={speedPct}
+              onChange={(e) =>
+                onChange({ scrolling_speed: Number(e.target.value) })
+              }
+              className="gaze-slider w-full"
+              style={{
+                background: `linear-gradient(to right, #007AFF 0%, #007AFF ${speedPct}%, #E5E5EA ${speedPct}%, #E5E5EA 100%)`,
+              }}
+            />
+            <div className="mt-1 flex justify-between px-1.5">
+              {[0, 1, 2, 3].map((tick) => (
+                <span
+                  key={tick}
+                  className="h-[3px] w-[1.5px] rounded-full bg-black/[0.16]"
+                />
+              ))}
+            </div>
           </div>
+          <span className="w-10 shrink-0 text-right font-mono text-[11.5px] font-medium tabular-nums text-[#52525B]">
+            {speedPct}%
+          </span>
         </div>
       </div>
 
       <div className="my-3 h-px bg-black/[0.08]" />
 
       {/* Startup & Post-capture workflow */}
-      <div className="grid grid-cols-[136px_1fr] items-center gap-x-3 gap-y-2">
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+      <div className="grid grid-cols-[132px_1fr] items-center gap-x-3.5 gap-y-2.5">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Autostart
         </div>
         <div>
@@ -386,10 +332,10 @@ export function GeneralTab({ settings, onChange }: Props) {
           />
         </div>
 
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           After capture
         </div>
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-4">
           <MacCheckbox
             checked={settings.after_screenshot_show}
             label="Show"
@@ -419,10 +365,10 @@ export function GeneralTab({ settings, onChange }: Props) {
           />
         </div>
 
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           After crop
         </div>
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-4" role="radiogroup" aria-label="After crop">
           <MacRadio
             checked={settings.after_area_crop === "thumbnail"}
             label="Thumbnail"
@@ -439,22 +385,23 @@ export function GeneralTab({ settings, onChange }: Props) {
           />
         </div>
 
-        <div className="text-right text-[12.5px] text-[#2C2C30]">
+        <div className="text-right text-[12.5px] text-[#3A3A40]">
           Hide thumbnail
         </div>
         <div className="relative">
           <select
             disabled={thumbnailDisabled}
+            aria-label="Hide thumbnail"
             value={settings.hide_preview_thumbnail}
             onChange={(e) =>
               onChange({
                 hide_preview_thumbnail: e.target.value as ThumbnailAutoHide,
               })
             }
-            className={`h-[26px] w-full appearance-none rounded-[6px] pl-2.5 pr-7 text-[12.5px] outline-none transition ${
+            className={`h-[28px] w-full appearance-none rounded-[6px] pl-2.5 pr-8 text-[12.5px] outline-none transition ${
               thumbnailDisabled
-                ? "cursor-not-allowed bg-[#F2F2F5] text-[#8E8E95]"
-                : "cursor-pointer border border-black/[0.15] bg-white text-[#141416] shadow-[0_0.5px_1px_rgba(0,0,0,0.05)] focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20"
+                ? "cursor-not-allowed border border-black/[0.08] bg-[#F4F4F6] text-[#8E8E95]"
+                : "cursor-pointer border border-black/[0.15] bg-gradient-to-b from-white to-[#F7F7F9] text-[#141416] shadow-[0_0.5px_1.5px_rgba(0,0,0,0.06)] hover:border-black/[0.24] focus:border-[#007AFF] focus:ring-[3px] focus:ring-[#007AFF]/20"
             }`}
           >
             <option value="manually">Manually</option>
@@ -462,11 +409,15 @@ export function GeneralTab({ settings, onChange }: Props) {
             <option value="after10s">After 10s</option>
             <option value="after30s">After 30s</option>
           </select>
-          <ChevronsUpDown
-            className={`pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${
-              thumbnailDisabled ? "text-[#A1A1AA]" : "text-[#52525B]"
+          <span
+            className={`pointer-events-none absolute right-[4px] top-1/2 flex h-[20px] w-[20px] -translate-y-1/2 items-center justify-center rounded-[4px] ${
+              thumbnailDisabled
+                ? "bg-black/[0.04] text-[#A1A1AA]"
+                : "bg-[#007AFF]/[0.1] text-[#0066D6]"
             }`}
-          />
+          >
+            <ChevronsUpDown className="h-3 w-3 stroke-[2.2]" />
+          </span>
         </div>
       </div>
     </div>

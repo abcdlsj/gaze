@@ -110,6 +110,7 @@ export function EditorWindow({
   useEffect(() => {
     if (!inplace) return;
     const focusRoot = () => {
+      if (dragRef.current) return;
       const active = document.activeElement;
       if (
         active instanceof HTMLElement &&
@@ -265,10 +266,10 @@ export function EditorWindow({
         setSettings(s);
         const sf = meta.scale_factor || 1;
         setScaleFactor(sf);
-        setColor(s.editor.default_color);
-        setStrokeWidth(s.editor.stroke_width);
-        setFontSize(s.editor.font_size);
-        setBlurStrength(s.editor.blur_strength);
+        setColor(s.editor.default_color || "#EF4444");
+        setStrokeWidth(Math.max(1, s.editor.stroke_width || 3));
+        setFontSize(Math.max(10, s.editor.font_size || 16));
+        setBlurStrength(Math.max(2, s.editor.blur_strength || 12));
 
         const c = document.createElement("canvas");
         c.width = raw.width;
@@ -1505,6 +1506,9 @@ export function EditorWindow({
       return;
     }
 
+    // Prevent WKWebView native selection/drag/focus churn from swallowing or aborting the drag.
+    e.preventDefault();
+
     // If inline text is currently active and user clicks canvas outside textarea, commit it
     if (textDraft) {
       e.preventDefault();
@@ -2365,6 +2369,7 @@ export function EditorWindow({
           onDoubleClick={handleViewportDoubleClick}
           onMouseMove={handleViewportMouseMove}
           onMouseUp={handleViewportMouseUp}
+          onDragStart={(e) => e.preventDefault()}
           onMouseLeave={() => {
             if (!dragRef.current) hideBrushCursor();
           }}
