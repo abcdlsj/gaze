@@ -96,42 +96,41 @@ export function AboutTab({
 
   return (
     <div className="flex flex-col items-center px-5 py-4 text-center">
-      {/* Gaze matte obsidian & warm porcelain icon */}
+      {/* Gaze matte obsidian, warm porcelain & vermilion shutter icon */}
       <svg
         viewBox="0 0 1024 1024"
         className="h-14 w-14 drop-shadow-[0_5px_14px_rgba(0,0,0,0.22)]"
       >
         <defs>
-          <radialGradient id="about-plate" cx="0.35" cy="0.2" r="0.9">
-            <stop offset="0%" stopColor="#1E1E21" />
-            <stop offset="55%" stopColor="#141416" />
-            <stop offset="100%" stopColor="#0E0E10" />
+          <radialGradient id="about-plate" cx="0.28" cy="0.14" r="0.98">
+            <stop offset="0%" stopColor="#26282E" />
+            <stop offset="50%" stopColor="#181A1F" />
+            <stop offset="100%" stopColor="#0F1014" />
           </radialGradient>
           <linearGradient id="about-tl" x1="0.15" y1="0" x2="0.85" y2="1">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="100%" stopColor="#D4D0C7" />
+            <stop offset="0%" stopColor="#FAF8F2" />
+            <stop offset="100%" stopColor="#E2DDD1" />
           </linearGradient>
           <linearGradient id="about-br" x1="0.15" y1="0" x2="0.85" y2="1">
-            <stop offset="0%" stopColor="#F3F1EB" />
-            <stop offset="100%" stopColor="#9A968C" />
+            <stop offset="0%" stopColor="#DDD8CC" />
+            <stop offset="100%" stopColor="#B6B0A2" />
           </linearGradient>
           <linearGradient id="about-dot" x1="0.15" y1="0" x2="0.85" y2="1">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="100%" stopColor="#ECE9E0" />
+            <stop offset="0%" stopColor="#F04A3B" />
+            <stop offset="100%" stopColor="#C8281C" />
           </linearGradient>
         </defs>
         <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#about-plate)" />
         <g transform="translate(512 512) rotate(-8)">
           <path
-            d="M -192 -232 L 24 -232 Q 58 -232 58 -198 L 58 -178 Q 58 -144 24 -144 L -126 -144 Q -144 -144 -144 -126 L -144 24 Q -144 58 -178 58 L -198 58 Q -232 58 -232 24 L -232 -192 Q -232 -232 -192 -232 Z"
+            d="M -216 -180 A 36 36 0 0 1 -180 -216 L 42 -216 A 26 26 0 0 1 68 -190 L 68 -140 A 26 26 0 0 1 42 -114 L -94 -114 A 20 20 0 0 0 -114 -94 L -114 42 A 26 26 0 0 1 -140 68 L -190 68 A 26 26 0 0 1 -216 42 Z"
             fill="url(#about-tl)"
           />
           <path
-            d="M -192 -232 L 24 -232 Q 58 -232 58 -198 L 58 -178 Q 58 -144 24 -144 L -126 -144 Q -144 -144 -144 -126 L -144 24 Q -144 58 -178 58 L -198 58 Q -232 58 -232 24 L -232 -192 Q -232 -232 -192 -232 Z"
-            transform="rotate(180)"
+            d="M 216 180 A 36 36 0 0 1 180 216 L -42 216 A 26 26 0 0 1 -68 190 L -68 140 A 26 26 0 0 1 -42 114 L 94 114 A 20 20 0 0 0 114 94 L 114 -42 A 26 26 0 0 1 140 -68 L 190 -68 A 26 26 0 0 1 216 -42 Z"
             fill="url(#about-br)"
           />
-          <circle cx="0" cy="0" r="64" fill="url(#about-dot)" />
+          <circle cx="0" cy="0" r="52" fill="url(#about-dot)" />
         </g>
       </svg>
       <h2 className="font-display mt-2 text-[16px] font-semibold tracking-[-0.02em] text-[#141416]">
