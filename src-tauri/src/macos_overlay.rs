@@ -5,7 +5,7 @@ use block2::RcBlock;
 use image::RgbaImage;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
-use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadOnly};
+use objc2::{define_class, msg_send, AnyThread, ClassType, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSBackingStoreType, NSBezierPath, NSColor,
     NSCompositingOperation, NSCursor, NSEvent, NSEventMask, NSEventModifierFlags, NSFont,
@@ -13,7 +13,7 @@ use objc2_app_kit::{
     NSGraphicsContext, NSImage, NSImageSymbolConfiguration, NSImageSymbolScale, NSPanel,
     NSResponder, NSRunningApplication, NSScreen, NSScreenSaverWindowLevel, NSStringDrawing,
     NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindow, NSWindowAnimationBehavior,
-    NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
+    NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
     NSWorkspaceActiveSpaceDidChangeNotification,
 };
 use objc2_core_foundation::{
@@ -1188,26 +1188,11 @@ impl GazeOverlayPanel {
                 defer: Bool::NO
             ]
         };
-        panel.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::Stationary
-                | NSWindowCollectionBehavior::IgnoresCycle,
-        );
-        panel.setFloatingPanel(true);
-        // `setFloatingPanel(true)` resets the window level to `NSFloatingWindowLevel` (3),
-        // which sits underneath the macOS menu bar (24) and Dock (20). Set the screen-saver
-        // level afterwards and re-apply the full-display frame so y=0 (menubar) is capturable.
-        panel.setLevel(NSScreenSaverWindowLevel);
+        panel.ensure_overlay_presentation_config();
         panel.setFrame_display(frame, false);
-        panel.setBecomesKeyOnlyIfNeeded(false);
-        panel.setWorksWhenModal(true);
         panel.setOpaque(true);
         panel.setBackgroundColor(Some(&NSColor::blackColor()));
         panel.setHasShadow(false);
-        panel.setHidesOnDeactivate(false);
-        panel.setAcceptsMouseMovedEvents(true);
-        panel.setIgnoresMouseEvents(false);
         panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
         panel.setSharingType(NSWindowSharingType::None);
         unsafe {
@@ -1215,6 +1200,100 @@ impl GazeOverlayPanel {
         }
         panel
     }
+
+    /// Re-asserts non-activating full-screen overlay attributes before every presentation so
+    /// reused panels always float cleanly above native macOS Fullscreen Spaces (e.g. Chrome)
+    /// without activating Gaze or triggering a Space switch.
+    fn ensure_overlay_presentation_config(&self) {
+        let desired_behavior = crate::macos_window::floating_collection_behavior();
+        if self.collectionBehavior() != desired_behavior {
+            self.setCollectionBehavior(desired_behavior);
+        }
+        let desired_mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        if self.styleMask() != desired_mask {
+            self.setStyleMask(desired_mask);
+        }
+        self.setFloatingPanel(true);
+        // `setFloatingPanel(true)` resets the window level to `NSFloatingWindowLevel` (3),
+        // which sits underneath the macOS menu bar (24) and Dock (20). Re-apply the screen-saver
+        // level afterwards so y=0 (menubar) and fullscreen Spaces remain covered.
+        if self.level() != NSScreenSaverWindowLevel {
+            self.setLevel(NSScreenSaverWindowLevel);
+        }
+        self.setBecomesKeyOnlyIfNeeded(false);
+        self.setWorksWhenModal(true);
+        self.setHidesOnDeactivate(false);
+        self.setAcceptsMouseMovedEvents(true);
+        self.setIgnoresMouseEvents(false);
+    }
+}
+
+define_class!(
+    #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "GazeInplacePanel"]
+    struct GazeInplacePanel;
+
+    impl GazeInplacePanel {
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key_window(&self) -> Bool {
+            Bool::YES
+        }
+
+        #[unsafe(method(canBecomeMainWindow))]
+        fn can_become_main_window(&self) -> Bool {
+            Bool::NO
+        }
+
+        // Prevent AppKit from clamping the full-display in-place editor below the menu bar or notch.
+        #[unsafe(method(constrainFrameRect:toScreen:))]
+        fn constrain_frame_rect(
+            &self,
+            frame_rect: NSRect,
+            _screen: Option<&NSScreen>,
+        ) -> NSRect {
+            frame_rect
+        }
+    }
+);
+
+/// Upgrades Tauri's reusable borderless `inplace` `NSWindow` in-place to `GazeInplacePanel`
+/// (`NSPanel` subclass with `NonactivatingPanel`) so it can immediately become key and accept
+/// the very first mouse drag over both regular desktops and native macOS Fullscreen Spaces
+/// without waiting for asynchronous app activation.
+unsafe fn upgrade_inplace_window_to_nspanel(ns_window_ptr: *mut c_void) -> bool {
+    if ns_window_ptr.is_null() {
+        return false;
+    }
+    let obj = ns_window_ptr as *mut AnyObject;
+    let target_cls = GazeInplacePanel::class();
+    let current_cls = unsafe { objc2::ffi::object_getClass(obj as *const AnyObject) };
+    if current_cls.is_null() {
+        return false;
+    }
+    if !std::ptr::eq(current_cls, target_cls) {
+        let current_size = unsafe { objc2::ffi::class_getInstanceSize(current_cls) };
+        let target_size = unsafe { objc2::ffi::class_getInstanceSize(target_cls) };
+        if target_size > current_size {
+            eprintln!(
+                "[gaze] skipping inplace NSPanel upgrade (target_size={target_size} > current_size={current_size})"
+            );
+            return false;
+        }
+        unsafe {
+            objc2::ffi::object_setClass(obj, target_cls);
+        }
+    }
+    let panel: &NSPanel = unsafe { &*(ns_window_ptr as *const NSPanel) };
+    let desired_mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+    if panel.styleMask() != desired_mask {
+        panel.setStyleMask(desired_mask);
+    }
+    panel.setFloatingPanel(true);
+    panel.setBecomesKeyOnlyIfNeeded(false);
+    panel.setWorksWhenModal(true);
+    panel.setHidesOnDeactivate(false);
+    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2064,18 +2143,12 @@ impl OverlayController {
             ns_app.unhideWithoutActivation();
         }
 
-        // Order all panels front across all displays simultaneously.
+        // Order all non-activating panels front across all displays simultaneously without
+        // activating Gaze, so native macOS Fullscreen Spaces (e.g. Chrome) never reject or
+        // yank away the overlay.
         for dp in &self.panels {
-            dp.panel.setIgnoresMouseEvents(false);
+            dp.panel.ensure_overlay_presentation_config();
             dp.panel.orderFrontRegardless();
-        }
-
-        // Activate without `ActivateAllWindows` (and skip activation if another Gaze window
-        // resides on a different Space, so macOS never yanks off a Fullscreen Space).
-        if !has_other_visible_window_on_different_space(&self.app) {
-            #[allow(deprecated)]
-            let _ = NSRunningApplication::currentApplication()
-                .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
         }
         if let Some(active_dp) = self.panels.get(active_idx) {
             active_dp.panel.makeKeyAndOrderFront(None);
@@ -2142,9 +2215,13 @@ impl OverlayController {
 
         NSCursor::arrowCursor().set();
 
-        // Yield focus cleanly back to the previously active app WITHOUT calling NSApp.hide(None)!
+        // Yield focus cleanly back to the previously active app only if Gaze actually became
+        // active; NonactivatingPanel overlays leave the host app frontmost automatically.
         let prev = self.prev_app.take();
-        if restore_focus && !has_any_other_visible_window(&self.app) {
+        if restore_focus
+            && NSRunningApplication::currentApplication().isActive()
+            && !has_any_other_visible_window(&self.app)
+        {
             if let Some(prev_app) = prev {
                 #[allow(deprecated)]
                 let _ = prev_app.activateWithOptions(NSApplicationActivationOptions::empty());
@@ -3035,6 +3112,7 @@ impl OverlayController {
         if ptr.is_null() {
             return;
         }
+        let _is_nspanel = unsafe { upgrade_inplace_window_to_nspanel(ptr) };
         let ns_win = unsafe { &*(ptr as *const NSWindow) };
         let frame = cg_rect_to_cocoa_frame(dp.info.x, dp.info.y, dp.info.width, dp.info.height);
         // Raise above the menu bar BEFORE setting frame so AppKit never constrains below y=0.
@@ -3086,18 +3164,29 @@ impl OverlayController {
         for dp in &self.panels {
             dp.panel.setIgnoresMouseEvents(true);
         }
-        if !has_other_visible_window_on_different_space(&self.app) {
-            #[allow(deprecated)]
-            let _ = NSRunningApplication::currentApplication()
-                .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
-        }
         if let Ok(ptr) = win.ns_window() {
             if !ptr.is_null() {
+                let is_nspanel = unsafe { upgrade_inplace_window_to_nspanel(ptr) };
                 let ns_win = unsafe { &*(ptr as *const NSWindow) };
+                let target_level = NSScreenSaverWindowLevel + 1;
+                if ns_win.level() != target_level {
+                    ns_win.setLevel(target_level);
+                }
+                let target_behavior = crate::macos_window::floating_collection_behavior();
+                if ns_win.collectionBehavior() != target_behavior {
+                    ns_win.setCollectionBehavior(target_behavior);
+                }
                 ns_win.setIgnoresMouseEvents(false);
                 ns_win.setAcceptsMouseMovedEvents(true);
-                ns_win.makeKeyAndOrderFront(None);
                 ns_win.orderFrontRegardless();
+                ns_win.makeKeyAndOrderFront(None);
+                if !is_nspanel && !has_other_visible_window_on_different_space(&self.app) {
+                    #[allow(deprecated)]
+                    let _ = NSRunningApplication::currentApplication().activateWithOptions(
+                        NSApplicationActivationOptions::ActivateIgnoringOtherApps,
+                    );
+                    ns_win.makeKeyAndOrderFront(None);
+                }
                 if !ns_win.isKeyWindow() {
                     ns_win.makeKeyWindow();
                 }
@@ -4766,5 +4855,33 @@ mod tests {
         let (second, depth1, _) = find_window_at_depth(&windows, 200.0, 200.0, Some(3), 0);
         assert_eq!(depth1, 1);
         assert_eq!(second.unwrap().id, 3);
+    }
+
+    #[test]
+    fn inplace_window_upgrades_to_nonactivating_nspanel() {
+        let Some(mtm) = MainThreadMarker::new() else {
+            // AppKit window creation requires the main thread; `cargo test --lib` runs tests
+            // on worker threads unless `--test-threads=1` / main-thread harness is used.
+            return;
+        };
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1440.0, 900.0));
+        let win = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                frame,
+                NSWindowStyleMask::Borderless,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        let ptr = Retained::as_ptr(&win) as *mut c_void;
+        assert!(unsafe { upgrade_inplace_window_to_nspanel(ptr) });
+        assert!(win
+            .styleMask()
+            .contains(NSWindowStyleMask::NonactivatingPanel));
+        assert!(win.canBecomeKeyWindow());
+        assert!(!win.canBecomeMainWindow());
+        // Idempotent on repeat calls.
+        assert!(unsafe { upgrade_inplace_window_to_nspanel(ptr) });
     }
 }

@@ -2373,7 +2373,7 @@ export function EditorWindow({
           onMouseLeave={() => {
             if (!dragRef.current) hideBrushCursor();
           }}
-          className="absolute inset-0 bg-black/[0.004]"
+          className="absolute inset-0 bg-black/[0.01]"
         >
           {stage}
           {/* Same two-tone frame as the native selection border underneath */}
