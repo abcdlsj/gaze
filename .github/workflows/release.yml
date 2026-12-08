@@ -235,7 +235,7 @@ jobs:
             desc "Fast screenshot, scrolling capture and annotation tool"
             homepage "https://github.com/abcdlsj/gaze"
 
-            depends_on macos: ">= :sonoma"
+            depends_on macos: :sonoma
 
             app "Gaze.app"
 
