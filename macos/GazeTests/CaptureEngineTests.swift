@@ -124,3 +124,67 @@ final class CaptureEngineTests: XCTestCase {
         XCTAssertEqual(detected[1].windowID, 32)
     }
 }
+
+@MainActor
+final class OverlayEscapeTests: XCTestCase {
+    private func makeSnapshot() throws -> DisplaySnapshot {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: 200,
+            height: 120,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+        ), let image = ctx.makeImage() else {
+            throw XCTSkip("Unable to create test CGImage")
+        }
+        return DisplaySnapshot(
+            displayID: CGMainDisplayID(),
+            screenFrame: CGRect(x: 0, y: 0, width: 200, height: 120),
+            backingScale: 1.0,
+            image: image,
+            windows: []
+        )
+    }
+
+    func testHotkeyManagerEscapeInterceptLifecycle() {
+        let manager = HotkeyManager()
+        XCTAssertFalse(manager.isEscapeInterceptActive)
+
+        manager.setEscapeInterceptEnabled(true)
+        XCTAssertTrue(manager.isEscapeInterceptActive)
+
+        // Idempotent repeat enable
+        manager.setEscapeInterceptEnabled(true)
+        XCTAssertTrue(manager.isEscapeInterceptActive)
+
+        manager.setEscapeInterceptEnabled(false)
+        XCTAssertFalse(manager.isEscapeInterceptActive)
+
+        // Idempotent repeat disable
+        manager.setEscapeInterceptEnabled(false)
+        XCTAssertFalse(manager.isEscapeInterceptActive)
+    }
+
+    func testOverlayPanelCancelOperationAndEscapeFireOnce() throws {
+        let snapshot = try makeSnapshot()
+        var cancelCount = 0
+        let panel = OverlayPanel(
+            snapshot: snapshot,
+            settings: AppSettings(),
+            initialSelection: CGRect(x: 20, y: 20, width: 100, height: 60)
+        ) { action in
+            if case .cancel = action {
+                cancelCount += 1
+            }
+        }
+
+        panel.cancelOperation(nil)
+        panel.handleEscapeKey()
+        panel.dismiss()
+
+        XCTAssertEqual(cancelCount, 1)
+    }
+}

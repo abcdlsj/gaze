@@ -6,17 +6,27 @@ import AppKit
 final class OverlayPanel: NSPanel {
     let canvasView: OverlayCanvasView
 
+    private let onCompleteHandler: (OverlayAction) -> Void
+    private var hasCompleted = false
+    private var localKeyMonitor: Any?
+    private var spaceChangeObserver: NSObjectProtocol?
+
     init(
         snapshot: DisplaySnapshot,
         settings: AppSettings,
         initialSelection: CGRect? = nil,
         onComplete: @escaping (OverlayAction) -> Void
     ) {
+        self.onCompleteHandler = onComplete
+
+        var completeBridge: ((OverlayAction) -> Void)?
         self.canvasView = OverlayCanvasView(
             snapshot: snapshot,
             settings: settings,
             initialSelection: initialSelection,
-            onComplete: onComplete
+            onComplete: { action in
+                completeBridge?(action)
+            }
         )
 
         super.init(
@@ -25,6 +35,10 @@ final class OverlayPanel: NSPanel {
             backing: .buffered,
             defer: false
         )
+
+        completeBridge = { [weak self] action in
+            self?.finish(action)
+        }
 
         level = .screenSaver
         collectionBehavior = [
@@ -49,18 +63,75 @@ final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    override func cancelOperation(_ sender: Any?) {
+        handleEscapeKey()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            handleEscapeKey()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    func handleEscapeKey() {
+        canvasView.handleEscape()
+    }
+
     func present() {
         setFrame(frame, display: true)
+        makeKeyAndOrderFront(nil)
         orderFrontRegardless()
-        makeKey()
         makeFirstResponder(canvasView)
         NSCursor.crosshair.set()
+        installMonitors()
     }
 
     func dismiss() {
+        removeMonitors()
         NSCursor.arrow.set()
         orderOut(nil)
         close()
+    }
+
+    private func finish(_ action: OverlayAction) {
+        guard !hasCompleted else { return }
+        hasCompleted = true
+        onCompleteHandler(action)
+    }
+
+    private func installMonitors() {
+        removeMonitors()
+
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.keyCode == 53, !self.canvasView.isEditingInlineText else {
+                return event
+            }
+            self.handleEscapeKey()
+            return nil
+        }
+
+        spaceChangeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.finish(.cancel)
+            }
+        }
+    }
+
+    private func removeMonitors() {
+        if let monitor = localKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            localKeyMonitor = nil
+        }
+        if let observer = spaceChangeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            spaceChangeObserver = nil
+        }
     }
 }
 

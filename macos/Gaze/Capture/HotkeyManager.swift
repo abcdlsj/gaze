@@ -12,9 +12,16 @@ enum HotkeyAction: UInt32, CaseIterable, Sendable {
 /// Works across all Spaces and full-screen apps without requiring Accessibility permission.
 @MainActor
 final class HotkeyManager {
+    private static let signature = OSType(0x47415A45) // 'GAZE'
+    private static let escapeHotKeyID: UInt32 = 100
+
     private nonisolated(unsafe) var hotKeyRefs: [HotkeyAction: EventHotKeyRef] = [:]
+    private nonisolated(unsafe) var escapeHotKeyRef: EventHotKeyRef?
     private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
     var onTrigger: ((HotkeyAction) -> Void)?
+    var onEscapePressed: (() -> Void)?
+
+    var isEscapeInterceptActive: Bool { escapeHotKeyRef != nil }
 
     private static weak var sharedInstance: HotkeyManager?
 
@@ -26,6 +33,9 @@ final class HotkeyManager {
     deinit {
         for (_, ref) in hotKeyRefs {
             UnregisterEventHotKey(ref)
+        }
+        if let escapeRef = escapeHotKeyRef {
+            UnregisterEventHotKey(escapeRef)
         }
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
@@ -47,10 +57,39 @@ final class HotkeyManager {
         hotKeyRefs.removeAll()
     }
 
+    /// Temporarily intercepts global `Escape` via Carbon `RegisterEventHotKey` while the
+    /// capture overlay is visible, ensuring `Esc` cancels even if a full-screen app (e.g. Chrome)
+    /// retains keyboard focus over our `.nonactivatingPanel`.
+    func setEscapeInterceptEnabled(_ enabled: Bool) {
+        if enabled {
+            guard escapeHotKeyRef == nil else { return }
+            var hotKeyID = EventHotKeyID()
+            hotKeyID.signature = Self.signature
+            hotKeyID.id = Self.escapeHotKeyID
+
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                UInt32(kVK_Escape),
+                0,
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            if status == noErr, let ref {
+                escapeHotKeyRef = ref
+            }
+        } else {
+            guard let ref = escapeHotKeyRef else { return }
+            UnregisterEventHotKey(ref)
+            escapeHotKeyRef = nil
+        }
+    }
+
     private func register(_ shortcut: String, action: HotkeyAction) {
         guard let parsed = Self.parseShortcut(shortcut) else { return }
         var hotKeyID = EventHotKeyID()
-        hotKeyID.signature = OSType(0x47415A45) // 'GAZE'
+        hotKeyID.signature = Self.signature
         hotKeyID.id = action.rawValue
 
         var ref: EventHotKeyRef?
@@ -84,7 +123,16 @@ final class HotkeyManager {
                 nil,
                 &hotKeyID
             )
-            guard err == noErr, let action = HotkeyAction(rawValue: hotKeyID.id) else {
+            guard err == noErr else {
+                return OSStatus(eventNotHandledErr)
+            }
+            if hotKeyID.id == HotkeyManager.escapeHotKeyID {
+                Task { @MainActor in
+                    HotkeyManager.sharedInstance?.onEscapePressed?()
+                }
+                return noErr
+            }
+            guard let action = HotkeyAction(rawValue: hotKeyID.id) else {
                 return OSStatus(eventNotHandledErr)
             }
             Task { @MainActor in

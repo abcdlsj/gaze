@@ -33,6 +33,9 @@ final class AppController {
                 self?.pinClipboardImage()
             }
         }
+        hotkeyManager.onEscapePressed = { [weak self] in
+            self?.activeOverlay?.handleEscapeKey()
+        }
 
         settingsStore.onSettingsChanged = { [weak self] newSettings in
             self?.hotkeyManager.apply(config: newSettings.hotkeys)
@@ -58,9 +61,8 @@ final class AppController {
 
     func startAreaCapture(demoSelection: Bool = false) {
         guard !isCapturing else { return }
-        if let existing = activeOverlay {
-            existing.dismiss()
-            activeOverlay = nil
+        if activeOverlay != nil {
+            dismissActiveOverlay()
             return
         }
 
@@ -85,15 +87,7 @@ final class AppController {
                     )
                     : nil
 
-                let panel = OverlayPanel(
-                    snapshot: snapshot,
-                    settings: self.settingsStore.settings,
-                    initialSelection: initialRect
-                ) { [weak self] action in
-                    self?.handleOverlayAction(action)
-                }
-                self.activeOverlay = panel
-                panel.present()
+                self.presentOverlay(snapshot: snapshot, initialSelection: initialRect)
             } catch {
                 self.showErrorAlert(error.localizedDescription)
             }
@@ -102,6 +96,9 @@ final class AppController {
 
     func startFullscreenCapture() {
         guard !isCapturing else { return }
+        if activeOverlay != nil {
+            dismissActiveOverlay()
+        }
         if !PermissionsManager.hasScreenRecording {
             PermissionsManager.requestScreenRecording()
             showPermissionAlert()
@@ -115,24 +112,38 @@ final class AppController {
             do {
                 let snapshot = try await CaptureEngine.captureActiveDisplay()
                 let fullRect = CGRect(origin: .zero, size: snapshot.screenFrame.size)
-                let panel = OverlayPanel(
-                    snapshot: snapshot,
-                    settings: self.settingsStore.settings,
-                    initialSelection: fullRect
-                ) { [weak self] action in
-                    self?.handleOverlayAction(action)
-                }
-                self.activeOverlay = panel
-                panel.present()
+                self.presentOverlay(snapshot: snapshot, initialSelection: fullRect)
             } catch {
                 self.showErrorAlert(error.localizedDescription)
             }
         }
     }
 
-    private func handleOverlayAction(_ action: OverlayAction) {
+    private func presentOverlay(snapshot: DisplaySnapshot, initialSelection: CGRect?) {
+        let panel = OverlayPanel(
+            snapshot: snapshot,
+            settings: settingsStore.settings,
+            initialSelection: initialSelection
+        ) { [weak self] action in
+            self?.handleOverlayAction(action)
+        }
+        panel.canvasView.onInlineTextEditingChanged = { [weak self] isEditing in
+            guard let self, self.activeOverlay === panel else { return }
+            self.hotkeyManager.setEscapeInterceptEnabled(!isEditing)
+        }
+        activeOverlay = panel
+        panel.present()
+        hotkeyManager.setEscapeInterceptEnabled(true)
+    }
+
+    private func dismissActiveOverlay() {
+        hotkeyManager.setEscapeInterceptEnabled(false)
         activeOverlay?.dismiss()
         activeOverlay = nil
+    }
+
+    private func handleOverlayAction(_ action: OverlayAction) {
+        dismissActiveOverlay()
 
         switch action {
         case .cancel:

@@ -38,6 +38,9 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private var activeTextPoint: CGPoint?
     private var trackingArea: NSTrackingArea?
 
+    var onInlineTextEditingChanged: ((Bool) -> Void)?
+    var isEditingInlineText: Bool { activeTextField != nil }
+
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
@@ -404,12 +407,16 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        window?.makeKey()
 
         // Ignore clicks on floating bars (handled by subviews)
         if !toolbarView.isHidden && toolbarView.frame.contains(pt) { return }
         if !optionsBarView.isHidden && optionsBarView.frame.contains(pt) { return }
 
         commitInlineTextIfNeeded()
+        if window?.firstResponder !== self {
+            window?.makeFirstResponder(self)
+        }
 
         guard let sel = selectionRect else {
             dragMode = .creatingSelection(anchor: pt)
@@ -627,6 +634,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(field)
         activeTextField = field
         activeTextPoint = localPoint
+        onInlineTextEditingChanged?(true)
     }
 
     private func commitInlineTextIfNeeded() {
@@ -636,6 +644,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         activeTextField = nil
         activeTextPoint = nil
         window?.makeFirstResponder(self)
+        onInlineTextEditingChanged?(false)
 
         if !text.isEmpty {
             let ann = Annotation(
@@ -651,16 +660,22 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
+    private func cancelInlineText() {
+        guard activeTextField != nil else { return }
+        activeTextField?.removeFromSuperview()
+        activeTextField = nil
+        activeTextPoint = nil
+        window?.makeFirstResponder(self)
+        onInlineTextEditingChanged?(false)
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if commandSelector == #selector(insertNewline(_:)) {
             commitInlineTextIfNeeded()
             return true
         }
         if commandSelector == #selector(cancelOperation(_:)) {
-            activeTextField?.removeFromSuperview()
-            activeTextField = nil
-            activeTextPoint = nil
-            window?.makeFirstResponder(self)
+            cancelInlineText()
             return true
         }
         return false
@@ -668,25 +683,31 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     // MARK: - Keyboard Shortcuts
 
+    override func cancelOperation(_ sender: Any?) {
+        handleEscape()
+    }
+
+    func handleEscape() {
+        if activeTextField != nil {
+            cancelInlineText()
+            return
+        }
+        if document.activeTool != .select {
+            document.activeTool = .select
+            updateFloatingBars()
+            updateCursor(for: currentMousePoint())
+            needsDisplay = true
+            return
+        }
+        onComplete(.cancel)
+    }
+
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
 
         if event.keyCode == 53 { // Escape
-            if activeTextField != nil {
-                activeTextField?.removeFromSuperview()
-                activeTextField = nil
-                activeTextPoint = nil
-                return
-            }
-            if document.activeTool != .select {
-                document.activeTool = .select
-                updateFloatingBars()
-                updateCursor(for: currentMousePoint())
-                needsDisplay = true
-                return
-            }
-            onComplete(.cancel)
+            handleEscape()
             return
         }
 
