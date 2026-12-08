@@ -166,4 +166,5 @@ enum GazeTheme {
 
     static var borderSubtle: Color { Color(nsColor: borderSubtleNS) }
     static var borderStrong: Color { Color(nsColor: borderStrongNS) }
+    static var innerHighlight: Color { Color(nsColor: innerHighlightNS) }
 }

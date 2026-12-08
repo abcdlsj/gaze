@@ -595,11 +595,22 @@ private struct SettingsCard<Content: View>: View {
     var body: some View {
         content()
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(GazeTheme.cardBg)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [GazeTheme.innerHighlight, .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 0.5
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(GazeTheme.borderSubtle, lineWidth: 1)
             )
             .shadow(color: Color.black.opacity(0.035), radius: 3, x: 0, y: 1)
@@ -623,15 +634,26 @@ private struct TopTabButton: View {
             .foregroundStyle(isSelected ? GazeTheme.inkPrimary : (isHovered ? GazeTheme.inkPrimary.opacity(0.85) : GazeTheme.inkSecondary))
             .frame(width: 78, height: 46)
             .background(
-                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected ? GazeTheme.cardBg : (isHovered ? Color(nsColor: GazeTheme.hoverFillNS) : Color.clear))
                     .shadow(color: isSelected ? Color.black.opacity(0.07) : .clear, radius: 2.5, x: 0, y: 1)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [isSelected ? GazeTheme.innerHighlight : .clear, .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 0.5
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(isSelected ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -651,11 +673,11 @@ private struct SubtleActionButton: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(isHovered ? GazeTheme.controlBg : GazeTheme.cardBg)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .stroke(GazeTheme.borderStrong, lineWidth: 0.75)
                 )
                 .shadow(color: Color.black.opacity(0.03), radius: 1, x: 0, y: 0.5)
@@ -677,11 +699,11 @@ private struct SubtleIconButton: View {
                 .foregroundStyle(isHovered ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
                 .frame(width: 26, height: 25)
                 .background(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(isHovered ? GazeTheme.controlBg : GazeTheme.cardBg)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .stroke(GazeTheme.borderStrong, lineWidth: 0.75)
                 )
         }
@@ -699,7 +721,7 @@ private struct SegmentedFormatControl: View {
             ForEach(SaveFormat.allCases, id: \.self) { fmt in
                 let active = selection == fmt
                 Button {
-                    withAnimation(.easeOut(duration: 0.12)) {
+                    withAnimation(.easeOut(duration: 0.14)) {
                         selection = fmt
                     }
                 } label: {
@@ -709,7 +731,7 @@ private struct SegmentedFormatControl: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 4)
                         .background(
-                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(active ? GazeTheme.cardBg : Color.clear)
                                 .shadow(color: active ? Color.black.opacity(0.06) : .clear, radius: 1.5, x: 0, y: 0.5)
                         )
@@ -717,9 +739,9 @@ private struct SegmentedFormatControl: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(2.5)
+        .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(GazeTheme.controlBg)
         )
     }
@@ -737,7 +759,7 @@ private struct AnnotationStylePreviewCard: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(GazeTheme.cardBg)
 
             // Subtle architectural dot grid
@@ -756,7 +778,7 @@ private struct AnnotationStylePreviewCard: View {
                     y += step
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             HStack(spacing: 22) {
                 // Sample rounded rect + step badge
@@ -810,7 +832,18 @@ private struct AnnotationStylePreviewCard: View {
         }
         .frame(height: 80)
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [GazeTheme.innerHighlight, .clear],
+                        startPoint: .top,
+                        endPoint: .center
+                    ),
+                    lineWidth: 0.5
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(GazeTheme.borderSubtle, lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 1)
