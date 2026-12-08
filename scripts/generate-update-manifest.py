@@ -131,7 +131,7 @@ def main() -> int:
     parser.add_argument("--version", required=True, help="SemVer version (e.g. 0.5.2)")
     parser.add_argument("--bundle-id", required=True, help="Bundle identifier")
     parser.add_argument("--bundle-name", required=True, help="macOS .app name (e.g. Quiet.app)")
-    parser.add_argument("--min-os", default="13.0", help="Minimum macOS version")
+    parser.add_argument("--min-os", default="14.0", help="Minimum macOS version")
     parser.add_argument("--notes-file", default="", help="Optional path to release notes")
     parser.add_argument("--out-dir", required=True, help="Output directory for latest.json + .sig")
     parser.add_argument(

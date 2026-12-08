@@ -209,7 +209,7 @@ jobs:
             --version "${VERSION}" \
             --bundle-id dev.abcdlsj.gaze \
             --bundle-name Gaze.app \
-            --min-os 12.0 \
+            --min-os 14.0 \
             --notes-file NOTES.md \
             --out-dir artifacts \
             --asset "darwin-universal=artifacts/gaze_${VERSION}_darwin_universal.zip" \
@@ -255,7 +255,7 @@ jobs:
             desc "Fast screenshot, scrolling capture and annotation for macOS and Windows"
             homepage "https://github.com/abcdlsj/gaze"
 
-            depends_on macos: :monterey
+            depends_on macos: :sonoma
 
             app "Gaze.app"
 
