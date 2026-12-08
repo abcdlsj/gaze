@@ -167,6 +167,14 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         trackingArea = area
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, selectionRect == nil, windowSnapEnabled else { return }
+        let pt = currentMousePoint()
+        hoveredWindow = snapshot.windows.first(where: { $0.localRect.contains(pt) })
+        needsDisplay = true
+    }
+
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {

@@ -94,35 +94,12 @@ enum CaptureEngine {
             throw CaptureError.captureFailed(error.localizedDescription)
         }
 
-        // Convert SCWindow global top-left frames into display-local top-left frames.
-        let displayOriginTopLeft = scDisplay.frame.origin
-        let displayBoundsLocal = CGRect(origin: .zero, size: scDisplay.frame.size)
-
-        let detectedWindows: [DetectedWindow] = content.windows.compactMap { win in
-            guard win.isOnScreen,
-                  win.windowLayer == 0,
-                  let app = win.owningApplication,
-                  app.processID != excludingOwnPID,
-                  win.frame.width >= 32,
-                  win.frame.height >= 32
-            else { return nil }
-
-            let local = CGRect(
-                x: win.frame.minX - displayOriginTopLeft.x,
-                y: win.frame.minY - displayOriginTopLeft.y,
-                width: win.frame.width,
-                height: win.frame.height
-            ).intersection(displayBoundsLocal)
-
-            guard !local.isNull, local.width >= 32, local.height >= 32 else { return nil }
-
-            return DetectedWindow(
-                windowID: win.windowID,
-                ownerName: app.applicationName,
-                title: win.title ?? "",
-                localRect: local
-            )
-        }
+        // Enumerate visible windows in strict WindowServer front-to-back Z-order via CGWindowListCopyWindowInfo.
+        // SCShareableContent.windows does not guarantee front-to-back ordering and omits alpha/memory/sharing metadata.
+        let detectedWindows = detectWindows(
+            onDisplayFrame: scDisplay.frame,
+            excludingOwnPID: excludingOwnPID
+        )
 
         return DisplaySnapshot(
             displayID: scDisplay.displayID,
@@ -131,5 +108,178 @@ enum CaptureEngine {
             image: cgImage,
             windows: detectedWindows
         )
+    }
+
+    // MARK: - Window Detection (Strict Front-to-Back Z-Order)
+
+    struct RawWindowEntry: Sendable {
+        let windowID: CGWindowID
+        let ownerPID: pid_t
+        let ownerName: String
+        let title: String
+        let layer: Int
+        let alpha: Double
+        let sharingState: Int
+        let memoryUsage: Int64
+        let isOnScreen: Bool
+        /// Global Quartz top-left (Y-down) bounds.
+        let bounds: CGRect
+    }
+
+    private static let ignoredOwnerNames: Set<String> = [
+        "window server",
+        "dock",
+        "dockhelper",
+        "control center",
+        "controlstrip",
+        "wallpaper",
+        "wallpaperagent",
+        "systemuiserver",
+        "windowmanager",
+        "notificationcenter",
+        "notification center",
+        "spotlight",
+        "textinputmenuagent",
+        "cursoruiviewservice",
+        "autofill",
+        "universalcontrol",
+        "osduihelper",
+        "siri",
+        "accessibilityvisualsagent",
+        "coreservicesuiagent",
+        "loginwindow",
+        "screencapture",
+        "screenshot",
+    ]
+
+    /// Queries `CGWindowListCopyWindowInfo` (strictly front-to-back on the active Space)
+    /// and clips/filters windows to `displayFrame` (global Quartz top-left coordinates).
+    static func detectWindows(
+        onDisplayFrame displayFrame: CGRect,
+        excludingOwnPID: pid_t
+    ) -> [DetectedWindow] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+
+        let rawEntries: [RawWindowEntry] = infoList.compactMap { dict in
+            guard let windowNumber = (dict[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let boundsDict = dict[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict)
+            else {
+                return nil
+            }
+
+            let pid = (dict[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? 0
+            let ownerName = (dict[kCGWindowOwnerName as String] as? String) ?? ""
+            let title = (dict[kCGWindowName as String] as? String) ?? ""
+            let layer = (dict[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            let alpha = (dict[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
+            let sharingState = (dict[kCGWindowSharingState as String] as? NSNumber)?.intValue ?? 1
+            let memoryUsage = (dict[kCGWindowMemoryUsage as String] as? NSNumber)?.int64Value ?? 1
+            let isOnScreen = (dict[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? true
+
+            return RawWindowEntry(
+                windowID: CGWindowID(windowNumber),
+                ownerPID: pid_t(pid),
+                ownerName: ownerName,
+                title: title,
+                layer: layer,
+                alpha: alpha,
+                sharingState: sharingState,
+                memoryUsage: memoryUsage,
+                isOnScreen: isOnScreen,
+                bounds: bounds
+            )
+        }
+
+        return filterAndOrderWindows(
+            rawEntries,
+            displayFrame: displayFrame,
+            excludingOwnPID: excludingOwnPID
+        )
+    }
+
+    /// Pure filter/clip/dedupe pipeline preserving the input's front-to-back Z-order.
+    static func filterAndOrderWindows(
+        _ entries: [RawWindowEntry],
+        displayFrame: CGRect,
+        excludingOwnPID: pid_t
+    ) -> [DetectedWindow] {
+        let displayBoundsLocal = CGRect(origin: .zero, size: displayFrame.size)
+        let monW = displayFrame.width
+        let monH = displayFrame.height
+        var result: [DetectedWindow] = []
+        result.reserveCapacity(entries.count)
+
+        for entry in entries {
+            guard entry.ownerPID != excludingOwnPID,
+                  entry.isOnScreen,
+                  entry.sharingState != 0,
+                  entry.memoryUsage != 0,
+                  entry.alpha > 0.01,
+                  (0..<20).contains(entry.layer),
+                  entry.bounds.width >= 32,
+                  entry.bounds.height >= 32
+            else {
+                continue
+            }
+
+            let loweredOwner = entry.ownerName.lowercased()
+            guard !loweredOwner.isEmpty, !ignoredOwnerNames.contains(loweredOwner) else {
+                continue
+            }
+
+            let local = CGRect(
+                x: entry.bounds.minX - displayFrame.minX,
+                y: entry.bounds.minY - displayFrame.minY,
+                width: entry.bounds.width,
+                height: entry.bounds.height
+            ).intersection(displayBoundsLocal)
+
+            guard !local.isNull, local.width >= 32, local.height >= 32 else {
+                continue
+            }
+
+            // Exclude Finder's full-screen desktop backdrop window.
+            if loweredOwner == "finder" && entry.title.isEmpty
+                && (entry.layer != 0 || (local.width >= monW - 2 && local.height >= monH - 48))
+            {
+                continue
+            }
+
+            // Exclude untitled full-screen floating helper overlays that would swallow windows below.
+            if entry.layer > 0 && entry.title.isEmpty
+                && local.width >= monW - 8 && local.height >= monH - 60
+            {
+                continue
+            }
+
+            let candidate = DetectedWindow(
+                windowID: entry.windowID,
+                ownerName: entry.ownerName,
+                title: entry.title,
+                localRect: local
+            )
+
+            // Deduplicate identical-rect wrapper windows from the same owner while keeping frontmost Z-order.
+            if let existingIdx = result.firstIndex(where: { existing in
+                existing.ownerName.caseInsensitiveCompare(candidate.ownerName) == .orderedSame
+                    && abs(existing.localRect.minX - candidate.localRect.minX) <= 1
+                    && abs(existing.localRect.minY - candidate.localRect.minY) <= 1
+                    && abs(existing.localRect.width - candidate.localRect.width) <= 1
+                    && abs(existing.localRect.height - candidate.localRect.height) <= 1
+            }) {
+                if result[existingIdx].title.isEmpty && !candidate.title.isEmpty {
+                    result[existingIdx] = candidate
+                }
+                continue
+            }
+
+            result.append(candidate)
+        }
+
+        return result
     }
 }
