@@ -113,7 +113,7 @@ final class SettingsStore: ObservableObject {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return appSupport
-            .appendingPathComponent("com.abcdlsj.gaze", isDirectory: true)
+            .appendingPathComponent("dev.abcdlsj.gaze", isDirectory: true)
             .appendingPathComponent("settings.json")
     }
 

@@ -348,7 +348,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.abcdlsj.gaze.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.abcdlsj.gaze.tests;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Gaze.app/Contents/MacOS/Gaze";
@@ -366,7 +366,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.abcdlsj.gaze;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.abcdlsj.gaze;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 			};
@@ -383,7 +383,7 @@
 					"@executable_path/../Frameworks",
 					"@loader_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.abcdlsj.gaze.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.abcdlsj.gaze.tests;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Gaze.app/Contents/MacOS/Gaze";
@@ -469,7 +469,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.abcdlsj.gaze;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.abcdlsj.gaze;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
 			};

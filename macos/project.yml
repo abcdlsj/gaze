@@ -1,6 +1,6 @@
 name: Gaze
 options:
-  bundleIdPrefix: com.abcdlsj
+  bundleIdPrefix: dev.abcdlsj
   deploymentTarget:
     macOS: "14.0"
   xcodeVersion: "16.0"
@@ -32,7 +32,7 @@ targets:
         CFBundleDisplayName: Gaze
         CFBundleName: Gaze
         CFBundleIconFile: AppIcon
-        CFBundleIdentifier: com.abcdlsj.gaze
+        CFBundleIdentifier: dev.abcdlsj.gaze
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
@@ -46,7 +46,7 @@ targets:
         com.apple.security.app-sandbox: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.abcdlsj.gaze
+        PRODUCT_BUNDLE_IDENTIFIER: dev.abcdlsj.gaze
         COMBINE_HIDPI_IMAGES: YES
         SWIFT_STRICT_CONCURRENCY: complete
 
@@ -59,7 +59,7 @@ targets:
       - target: Gaze
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.abcdlsj.gaze.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.abcdlsj.gaze.tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Gaze.app/Contents/MacOS/Gaze
         BUNDLE_LOADER: $(TEST_HOST)
