@@ -91,9 +91,9 @@ final class KubaiToolbarButton: NSView {
             iconColor = GazeTheme.inkPrimaryNS.withAlphaComponent(0.24)
         } else if isAccent {
             bgColor = isPressed
-                ? GazeTheme.primaryActionBgNS.withAlphaComponent(0.88)
-                : (isHovered ? GazeTheme.primaryActionBgHoverNS : GazeTheme.primaryActionBgNS)
-            iconColor = GazeTheme.primaryActionFgNS
+                ? GazeTheme.accentNS.withAlphaComponent(0.18)
+                : (isHovered ? GazeTheme.accentNS.withAlphaComponent(0.12) : nil)
+            iconColor = GazeTheme.accentStrongNS
         } else if isActive {
             bgColor = GazeTheme.accentNS.withAlphaComponent(0.12)
             ringColor = GazeTheme.accentNS.withAlphaComponent(0.26)
@@ -129,7 +129,7 @@ final class KubaiToolbarButton: NSView {
         }
 
         let iconSize: CGFloat = 16.5
-        let stroke: CGFloat = isAccent ? 2.0 : 1.7
+        let stroke: CGFloat = isAccent ? 2.1 : 1.7
         let img = KubaiIcon.image(iconName, size: iconSize, strokeWidth: stroke, tint: iconColor)
         let drawRect = NSRect(
             x: round((bounds.width - iconSize) * 0.5),
@@ -243,7 +243,7 @@ final class InplaceToolbarView: NSVisualEffectView {
 
         addDivider()
 
-        // Actions: Pin, Save, Cancel, Copy (high-contrast graphite primary pill)
+        // Actions: Pin, Save, Cancel, Copy (clean accent checkmark without solid fill)
         let pinBtn = KubaiToolbarButton(icon: .pin, tooltip: "Pin to Screen (⌘P)") { [weak self] in
             self?.onPin?()
         }
@@ -268,7 +268,6 @@ final class InplaceToolbarView: NSVisualEffectView {
         addButton(pinBtn)
         addButton(saveBtn)
         addButton(cancelBtn)
-        x += 2
         addButton(copyBtn)
 
         let totalWidth = x - gap + paddingX

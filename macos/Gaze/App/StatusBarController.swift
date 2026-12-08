@@ -13,10 +13,21 @@ final class StatusBarController {
     init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = KubaiIcon.image(.aperture, size: 17, strokeWidth: 1.8)
+            button.image = Self.makeTrayIcon()
             button.toolTip = "Gaze — Screenshot & In-Place Annotation"
         }
         rebuildMenu(hotkeys: HotkeyConfig())
+    }
+
+    private static func makeTrayIcon() -> NSImage {
+        if let url = Bundle.main.url(forResource: "TrayIcon", withExtension: "png"),
+           let image = NSImage(contentsOf: url)
+        {
+            image.size = NSSize(width: 22, height: 22)
+            image.isTemplate = true
+            return image
+        }
+        return KubaiIcon.image(.aperture, size: 17, strokeWidth: 1.8)
     }
 
     func rebuildMenu(hotkeys: HotkeyConfig) {

@@ -28,6 +28,7 @@
 		ADD8A0AAB525B7789EB367BE /* VisualSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A9CE8B37E36CC38D9544D80 /* VisualSnapshotTests.swift */; };
 		BE514249E2AFFD02B07A75DD /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B220B9195CB21075145B766F /* HotkeyManager.swift */; };
 		BF381E3D9167FC1242C6A71B /* KubaiIconsGenerated.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31BC868F801C9F6EEB5C120 /* KubaiIconsGenerated.swift */; };
+		E070CD6B7D99A9E0886BB67B /* TrayIcon.png in Resources */ = {isa = PBXBuildFile; fileRef = 43EB33A4D82C5B7E9455DAAD /* TrayIcon.png */; };
 		E2C13E1C22A6C5DE94EE81E6 /* AppController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A4BBC48979CB657CF9C60C /* AppController.swift */; };
 		F096B7F19B7FC2F1747D8F4D /* AnnotationDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 944FBDABBD7FAB7E4F5C3752 /* AnnotationDocument.swift */; };
 		F35C0D7C8924439F51C5B234 /* CaptureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95D89BF348D06ED0B4832BAD /* CaptureEngine.swift */; };
@@ -53,6 +54,7 @@
 		3693697751BF96CB10265091 /* GazeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GazeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3A60F8CA3129687AC7C3F487 /* Gaze.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gaze.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3D7992611381589B4C774B2C /* OverlayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayPanel.swift; sourceTree = "<group>"; };
+		43EB33A4D82C5B7E9455DAAD /* TrayIcon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = TrayIcon.png; sourceTree = "<group>"; };
 		5A9CE8B37E36CC38D9544D80 /* VisualSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualSnapshotTests.swift; sourceTree = "<group>"; };
 		6214CB80FFEDAC6B5B42A8BE /* Annotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Annotation.swift; sourceTree = "<group>"; };
 		62D6DA4155757448B43DCF17 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -158,6 +160,7 @@
 				B28FB5A2CE4DD0C89C8A7C74 /* AppIcon.icns */,
 				84F278A5BE56BFA6FCE6A714 /* Gaze.entitlements */,
 				62D6DA4155757448B43DCF17 /* Info.plist */,
+				43EB33A4D82C5B7E9455DAAD /* TrayIcon.png */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -293,6 +296,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				38EFFEAA120373143F9AC9C8 /* AppIcon.icns in Resources */,
+				E070CD6B7D99A9E0886BB67B /* TrayIcon.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

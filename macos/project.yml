@@ -26,6 +26,7 @@ targets:
           - "**/*.md"
     resources:
       - path: Gaze/Resources/AppIcon.icns
+      - path: Gaze/Resources/TrayIcon.png
     info:
       path: Gaze/Resources/Info.plist
       properties:
