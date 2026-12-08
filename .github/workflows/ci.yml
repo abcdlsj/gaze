@@ -42,21 +42,38 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml -p gaze
 
-  bundle:
-    # Proves the app still bundles before a tag is cut, without publishing anything.
+  macos-native:
+    # Proves the native macOS Xcode project stays in sync with project.yml,
+    # passes all unit tests, and compiles a universal Release bundle.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --bundles app
+      - run: brew install xcodegen
+      - name: Fail when macos/Gaze.xcodeproj is out of date
+        run: |
+          set -euo pipefail
+          (cd macos && xcodegen generate)
+          git diff --exit-code -- macos/Gaze.xcodeproj
+      - name: Test native macOS app
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project macos/Gaze.xcodeproj \
+            -scheme Gaze \
+            -destination 'platform=macOS' \
+            -derivedDataPath macos/build/ci \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet
+      - name: Build universal Release bundle
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project macos/Gaze.xcodeproj \
+            -scheme Gaze \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath macos/build/ci-release \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet

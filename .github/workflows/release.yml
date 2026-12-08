@@ -4,8 +4,9 @@ name: release
 # GitHub release, and attaches a `gaze.rb` cask generated from the real dmg
 # checksum — copy that file into abcdlsj/homebrew-tap's Casks/.
 #
-# The bundle version comes from src-tauri/tauri.conf.json, which must match the
-# tag: the first step fails the run otherwise.
+# The bundle version comes from macos/project.yml (MARKETING_VERSION) and
+# src-tauri/tauri.conf.json (version), both of which must match the tag: the
+# first step fails the run otherwise.
 
 on:
   push:
@@ -37,54 +38,34 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           if [[ -n "${{ inputs.tag }}" ]]; then VERSION="${{ inputs.tag }}"; VERSION="${VERSION#v}"; fi
-          CONFIG="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)"
-          if [[ "$VERSION" != "$CONFIG" ]]; then
-            echo "::error::tag is v$VERSION but tauri.conf.json says $CONFIG"
+          MACOS_VERSION="$(sed -n 's/.*MARKETING_VERSION: "\([^"]*\)".*/\1/p' macos/project.yml | head -1)"
+          if [[ "$VERSION" != "$MACOS_VERSION" ]]; then
+            echo "::error::tag is v$VERSION but macos/project.yml MARKETING_VERSION is $MACOS_VERSION"
+            exit 1
+          fi
+          TAURI_VERSION="$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)"
+          if [[ "$VERSION" != "$TAURI_VERSION" ]]; then
+            echo "::error::tag is v$VERSION but src-tauri/tauri.conf.json says $TAURI_VERSION"
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   darwin:
     needs: check-version
-    # macos-15 is Apple silicon and can lipo both slices into one universal app.
+    # macos-15 is Apple silicon and can build both arm64 and x86_64 slices into one universal app.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: darwin-universal
-      - run: pnpm install --frozen-lockfile
-      - name: Build universal bundle
-        env:
-          # No Developer ID in CI: let Tauri ad-hoc sign the app. Homebrew installs
-          # carry no quarantine attribute, so the app still launches after `brew install`.
-          APPLE_SIGNING_IDENTITY: "-"
-        run: pnpm tauri build --target universal-apple-darwin --bundles dmg,app
-      - name: Package
+      - run: brew install xcodegen
+      - name: Build, sign and pack universal native app
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
-        run: |
-          set -euo pipefail
-          BASE="src-tauri/target/universal-apple-darwin/release/bundle"
-          mkdir -p artifacts
-          DMG="$(ls "$BASE"/dmg/*.dmg | head -1)"
-          mv "$DMG" "artifacts/gaze_${VERSION}_darwin_universal.dmg"
-          ditto -c -k --sequesterRsrc --keepParent "$BASE/macos/Gaze.app" \
-            "artifacts/gaze_${VERSION}_darwin_universal.zip"
-          shasum -a 256 artifacts/* | tee artifacts/SHA256SUMS-darwin.txt
+          # No Developer ID in CI: ad-hoc sign the app. Homebrew installs carry
+          # no quarantine attribute, so the app still launches after `brew install`.
+          APPLE_SIGNING_IDENTITY: "-"
+        run: scripts/package-macos-release.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: darwin
@@ -175,7 +156,7 @@ jobs:
 
           | Platform | File | Notes |
           | --- | --- | --- |
-          | macOS 12+ | \`gaze_${VERSION}_darwin_universal.dmg\` / \`.zip\` | Universal (Apple silicon + Intel). Ad-hoc signed, not notarised: a browser download needs right-click → Open, or \`xattr -dr com.apple.quarantine /Applications/Gaze.app\`. |
+          | macOS 14+ | \`gaze_${VERSION}_darwin_universal.dmg\` / \`.zip\` | Universal (Apple silicon + Intel). Ad-hoc signed, not notarised: a browser download needs right-click → Open, or \`xattr -dr com.apple.quarantine /Applications/Gaze.app\`. |
           | Windows 10+ | \`gaze_${VERSION}_windows_amd64_setup.exe\` / \`.msi\` / \`_portable.zip\` | Needs the WebView2 runtime (preinstalled on Windows 11). |
 
           ## Install
@@ -247,15 +228,14 @@ jobs:
 
           cask "gaze" do
             version "${VERSION}"
-
             sha256 "${SHA}"
 
             url "https://github.com/abcdlsj/gaze/releases/download/v#{version}/gaze_#{version}_darwin_universal.dmg"
             name "Gaze"
-            desc "Fast screenshot, scrolling capture and annotation for macOS and Windows"
+            desc "Fast screenshot, scrolling capture and annotation tool"
             homepage "https://github.com/abcdlsj/gaze"
 
-            depends_on macos: :sonoma
+            depends_on macos: ">= :sonoma"
 
             app "Gaze.app"
 
