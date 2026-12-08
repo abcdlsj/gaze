@@ -53,7 +53,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var saveFormat: SaveFormat = .png
     var resizeRetina1x: Bool = false
     var copyAfterSave: Bool = false
-    var playSound: Bool = true
+    var playSound: Bool = false
     var hotkeys: HotkeyConfig = HotkeyConfig()
     var editor: EditorDefaults = EditorDefaults()
 
@@ -84,7 +84,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         saveFormat = (try? c.decode(SaveFormat.self, forKey: .saveFormat)) ?? .png
         resizeRetina1x = (try? c.decode(Bool.self, forKey: .resizeRetina1x)) ?? false
         copyAfterSave = (try? c.decode(Bool.self, forKey: .copyAfterSave)) ?? false
-        playSound = (try? c.decode(Bool.self, forKey: .playSound)) ?? true
+        playSound = (try? c.decode(Bool.self, forKey: .playSound)) ?? false
         hotkeys = (try? c.decode(HotkeyConfig.self, forKey: .hotkeys)) ?? HotkeyConfig()
         editor = (try? c.decode(EditorDefaults.self, forKey: .editor)) ?? EditorDefaults()
     }

@@ -200,15 +200,21 @@ final class AppController {
     }
 
     private func copyImageToPasteboard(_ image: CGImage, pointSize: NSSize) {
-        let pb = NSPasteboard.general
+        Self.writeImage(image, pointSize: pointSize, to: .general)
+    }
+
+    static func writeImage(_ image: CGImage, pointSize: NSSize, to pb: NSPasteboard) {
         pb.clearContents()
+        let item = NSPasteboardItem()
         let rep = NSBitmapImageRep(cgImage: image)
         rep.size = pointSize
         if let pngData = rep.representation(using: .png, properties: [:]) {
-            pb.setData(pngData, forType: .png)
+            item.setData(pngData, forType: .png)
         }
-        let nsImage = NSImage(cgImage: image, size: pointSize)
-        pb.writeObjects([nsImage])
+        if let tiffData = rep.tiffRepresentation {
+            item.setData(tiffData, forType: .tiff)
+        }
+        pb.writeObjects([item])
     }
 
     private func saveImageToFolder(_ image: CGImage) {
