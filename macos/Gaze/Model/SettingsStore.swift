@@ -1,0 +1,164 @@
+import AppKit
+import Combine
+import Foundation
+
+enum SaveFormat: String, Codable, CaseIterable, Sendable {
+    case png
+    case auto
+
+    var displayName: String {
+        switch self {
+        case .png: return "PNG (Lossless)"
+        case .auto: return "Auto (PNG / JPEG)"
+        }
+    }
+}
+
+struct HotkeyConfig: Codable, Equatable, Sendable {
+    var captureArea: String = "F1"
+    var captureFullscreen: String = ""
+    var captureWindow: String = ""
+    var captureScrolling: String = "Shift+F1"
+    var openClipboard: String = "Command+Shift+V"
+
+    enum CodingKeys: String, CodingKey {
+        case captureArea = "capture_area"
+        case captureFullscreen = "capture_fullscreen"
+        case captureWindow = "capture_window"
+        case captureScrolling = "capture_scrolling"
+        case openClipboard = "open_clipboard"
+    }
+}
+
+struct EditorDefaults: Codable, Equatable, Sendable {
+    var defaultColorHex: String = "#EF4444"
+    var strokeWidth: CGFloat = 3
+    var fontSize: CGFloat = 16
+    var blurStrength: CGFloat = 12
+    var copyClosesOverlay: Bool = true
+    var saveClosesOverlay: Bool = true
+
+    enum CodingKeys: String, CodingKey {
+        case defaultColorHex = "default_color"
+        case strokeWidth = "stroke_width"
+        case fontSize = "font_size"
+        case blurStrength = "blur_strength"
+        case copyClosesOverlay = "copy_closes_editor"
+        case saveClosesOverlay = "save_closes_editor"
+    }
+}
+
+struct AppSettings: Codable, Equatable, Sendable {
+    var screenshotsFolder: String
+    var saveFormat: SaveFormat = .png
+    var resizeRetina1x: Bool = false
+    var copyAfterSave: Bool = false
+    var playSound: Bool = true
+    var hotkeys: HotkeyConfig = HotkeyConfig()
+    var editor: EditorDefaults = EditorDefaults()
+
+    enum CodingKeys: String, CodingKey {
+        case screenshotsFolder = "screenshots_folder"
+        case saveFormat = "save_format"
+        case resizeRetina1x = "resize_retina_1x"
+        case copyAfterSave = "copy_after_save"
+        case playSound = "play_sound"
+        case hotkeys
+        case editor
+    }
+
+    init(screenshotsFolder: String = AppSettings.defaultScreenshotsFolder) {
+        self.screenshotsFolder = screenshotsFolder
+    }
+
+    static var defaultScreenshotsFolder: String {
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        return (desktop?.appendingPathComponent("Gaze").path)
+            ?? (NSHomeDirectory() + "/Desktop/Gaze")
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        screenshotsFolder = (try? c.decode(String.self, forKey: .screenshotsFolder))
+            ?? AppSettings.defaultScreenshotsFolder
+        saveFormat = (try? c.decode(SaveFormat.self, forKey: .saveFormat)) ?? .png
+        resizeRetina1x = (try? c.decode(Bool.self, forKey: .resizeRetina1x)) ?? false
+        copyAfterSave = (try? c.decode(Bool.self, forKey: .copyAfterSave)) ?? false
+        playSound = (try? c.decode(Bool.self, forKey: .playSound)) ?? true
+        hotkeys = (try? c.decode(HotkeyConfig.self, forKey: .hotkeys)) ?? HotkeyConfig()
+        editor = (try? c.decode(EditorDefaults.self, forKey: .editor)) ?? EditorDefaults()
+    }
+}
+
+@MainActor
+final class SettingsStore: ObservableObject {
+    @Published var settings: AppSettings {
+        didSet {
+            guard !isLoading else { return }
+            save()
+            onSettingsChanged?(settings)
+        }
+    }
+
+    var onSettingsChanged: ((AppSettings) -> Void)?
+    private let fileURL: URL
+    private var isLoading = false
+
+    init(fileURL: URL? = nil) {
+        self.fileURL = fileURL ?? SettingsStore.defaultFileURL
+        self.settings = Self.load(from: self.fileURL)
+    }
+
+    static var defaultFileURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return appSupport
+            .appendingPathComponent("com.abcdlsj.gaze", isDirectory: true)
+            .appendingPathComponent("settings.json")
+    }
+
+    private static func load(from url: URL) -> AppSettings {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(AppSettings.self, from: data)
+        else {
+            return AppSettings()
+        }
+        return decoded
+    }
+
+    func save() {
+        let dir = fileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(settings) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    func ensureScreenshotsDirectory() -> URL {
+        let url = URL(fileURLWithPath: settings.screenshotsFolder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}
+
+extension NSColor {
+    convenience init?(hex: String) {
+        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("#") { cleaned.removeFirst() }
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
+        let r = CGFloat((value >> 16) & 0xFF) / 255.0
+        let g = CGFloat((value >> 8) & 0xFF) / 255.0
+        let b = CGFloat(value & 0xFF) / 255.0
+        self.init(srgbRed: r, green: g, blue: b, alpha: 1.0)
+    }
+
+    var hexString: String {
+        guard let srgb = usingColorSpace(.sRGB) else { return "#EF4444" }
+        let r = Int(round(srgb.redComponent * 255))
+        let g = Int(round(srgb.greenComponent * 255))
+        let b = Int(round(srgb.blueComponent * 255))
+        return String(format: "#%02X%02X%02X", r, g, b)
+    }
+}

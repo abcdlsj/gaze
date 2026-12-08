@@ -1,0 +1,66 @@
+name: Gaze
+options:
+  bundleIdPrefix: com.abcdlsj
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+
+targets:
+  Gaze:
+    type: application
+    platform: macOS
+    sources:
+      - path: Gaze
+        excludes:
+          - "**/*.md"
+    resources:
+      - path: Gaze/Resources/AppIcon.icns
+    info:
+      path: Gaze/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Gaze
+        CFBundleName: Gaze
+        CFBundleIconFile: AppIcon
+        CFBundleIdentifier: com.abcdlsj.gaze
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSUIElement: true
+        NSHumanReadableCopyright: "Copyright © 2026 abcdlsj"
+        NSPrincipalClass: NSApplication
+        NSScreenCaptureUsageDescription: "Gaze needs Screen Recording permission to capture screenshots and detect windows."
+    entitlements:
+      path: Gaze/Resources/Gaze.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.abcdlsj.gaze
+        COMBINE_HIDPI_IMAGES: YES
+        SWIFT_STRICT_CONCURRENCY: complete
+
+  GazeTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: GazeTests
+    dependencies:
+      - target: Gaze
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.abcdlsj.gaze.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Gaze.app/Contents/MacOS/Gaze
+        BUNDLE_LOADER: $(TEST_HOST)
+        SWIFT_STRICT_CONCURRENCY: complete

@@ -8,6 +8,7 @@ src-tauri/gen/
 .DS_Store
 .build/
 .swiftpm/
+macos/build/
 xcuserdata/
 DerivedData/
 *.xcodeproj/xcuserdata/

@@ -1,0 +1,153 @@
+import Carbon
+import Foundation
+
+enum HotkeyAction: UInt32, CaseIterable, Sendable {
+    case captureArea = 1
+    case captureFullscreen = 2
+    case captureWindow = 3
+    case openClipboard = 4
+}
+
+/// Global hotkey manager backed by Carbon `RegisterEventHotKey`.
+/// Works across all Spaces and full-screen apps without requiring Accessibility permission.
+@MainActor
+final class HotkeyManager {
+    private nonisolated(unsafe) var hotKeyRefs: [HotkeyAction: EventHotKeyRef] = [:]
+    private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
+    var onTrigger: ((HotkeyAction) -> Void)?
+
+    private static weak var sharedInstance: HotkeyManager?
+
+    init() {
+        Self.sharedInstance = self
+        installHandler()
+    }
+
+    deinit {
+        for (_, ref) in hotKeyRefs {
+            UnregisterEventHotKey(ref)
+        }
+        if let handler = eventHandlerRef {
+            RemoveEventHandler(handler)
+        }
+    }
+
+    func apply(config: HotkeyConfig) {
+        unregisterAll()
+        register(config.captureArea, action: .captureArea)
+        register(config.captureFullscreen, action: .captureFullscreen)
+        register(config.captureWindow, action: .captureWindow)
+        register(config.openClipboard, action: .openClipboard)
+    }
+
+    func unregisterAll() {
+        for (_, ref) in hotKeyRefs {
+            UnregisterEventHotKey(ref)
+        }
+        hotKeyRefs.removeAll()
+    }
+
+    private func register(_ shortcut: String, action: HotkeyAction) {
+        guard let parsed = Self.parseShortcut(shortcut) else { return }
+        var hotKeyID = EventHotKeyID()
+        hotKeyID.signature = OSType(0x47415A45) // 'GAZE'
+        hotKeyID.id = action.rawValue
+
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            parsed.keyCode,
+            parsed.modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &ref
+        )
+        if status == noErr, let ref {
+            hotKeyRefs[action] = ref
+        }
+    }
+
+    private func installHandler() {
+        var eventSpec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        let callback: EventHandlerUPP = { _, eventRef, _ in
+            guard let eventRef else { return OSStatus(eventNotHandledErr) }
+            var hotKeyID = EventHotKeyID()
+            let err = GetEventParameter(
+                eventRef,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hotKeyID
+            )
+            guard err == noErr, let action = HotkeyAction(rawValue: hotKeyID.id) else {
+                return OSStatus(eventNotHandledErr)
+            }
+            Task { @MainActor in
+                HotkeyManager.sharedInstance?.onTrigger?(action)
+            }
+            return noErr
+        }
+
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            callback,
+            1,
+            &eventSpec,
+            nil,
+            &eventHandlerRef
+        )
+    }
+
+    nonisolated static func parseShortcut(_ shortcut: String) -> (keyCode: UInt32, modifiers: UInt32)? {
+        let trimmed = shortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let parts = trimmed.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard let keyToken = parts.last else { return nil }
+
+        var modifiers: UInt32 = 0
+        for mod in parts.dropLast() {
+            switch mod {
+            case "cmd", "command", "commandorcontrol", "meta", "super":
+                modifiers |= UInt32(cmdKey)
+            case "shift":
+                modifiers |= UInt32(shiftKey)
+            case "alt", "option", "opt":
+                modifiers |= UInt32(optionKey)
+            case "ctrl", "control":
+                modifiers |= UInt32(controlKey)
+            default:
+                break
+            }
+        }
+
+        guard let keyCode = keyCodeMap[keyToken] else { return nil }
+        return (keyCode, modifiers)
+    }
+
+    private nonisolated static let keyCodeMap: [String: UInt32] = [
+        "a": UInt32(kVK_ANSI_A), "b": UInt32(kVK_ANSI_B), "c": UInt32(kVK_ANSI_C),
+        "d": UInt32(kVK_ANSI_D), "e": UInt32(kVK_ANSI_E), "f": UInt32(kVK_ANSI_F),
+        "g": UInt32(kVK_ANSI_G), "h": UInt32(kVK_ANSI_H), "i": UInt32(kVK_ANSI_I),
+        "j": UInt32(kVK_ANSI_J), "k": UInt32(kVK_ANSI_K), "l": UInt32(kVK_ANSI_L),
+        "m": UInt32(kVK_ANSI_M), "n": UInt32(kVK_ANSI_N), "o": UInt32(kVK_ANSI_O),
+        "p": UInt32(kVK_ANSI_P), "q": UInt32(kVK_ANSI_Q), "r": UInt32(kVK_ANSI_R),
+        "s": UInt32(kVK_ANSI_S), "t": UInt32(kVK_ANSI_T), "u": UInt32(kVK_ANSI_U),
+        "v": UInt32(kVK_ANSI_V), "w": UInt32(kVK_ANSI_W), "x": UInt32(kVK_ANSI_X),
+        "y": UInt32(kVK_ANSI_Y), "z": UInt32(kVK_ANSI_Z),
+        "0": UInt32(kVK_ANSI_0), "1": UInt32(kVK_ANSI_1), "2": UInt32(kVK_ANSI_2),
+        "3": UInt32(kVK_ANSI_3), "4": UInt32(kVK_ANSI_4), "5": UInt32(kVK_ANSI_5),
+        "6": UInt32(kVK_ANSI_6), "7": UInt32(kVK_ANSI_7), "8": UInt32(kVK_ANSI_8),
+        "9": UInt32(kVK_ANSI_9),
+        "f1": UInt32(kVK_F1), "f2": UInt32(kVK_F2), "f3": UInt32(kVK_F3),
+        "f4": UInt32(kVK_F4), "f5": UInt32(kVK_F5), "f6": UInt32(kVK_F6),
+        "f7": UInt32(kVK_F7), "f8": UInt32(kVK_F8), "f9": UInt32(kVK_F9),
+        "f10": UInt32(kVK_F10), "f11": UInt32(kVK_F11), "f12": UInt32(kVK_F12),
+        "space": UInt32(kVK_Space), "escape": UInt32(kVK_Escape), "esc": UInt32(kVK_Escape),
+    ]
+}
