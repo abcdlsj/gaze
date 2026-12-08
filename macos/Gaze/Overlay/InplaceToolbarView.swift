@@ -1,6 +1,6 @@
 import AppKit
 
-/// Compact macOS icon button with Kubai vector icon, smooth hover & active pill ring.
+/// Compact macOS icon button with Kubai vector icon, smooth hover & refined active state.
 final class KubaiToolbarButton: NSView {
     let iconName: KubaiIconName
     var onClick: (() -> Void)?
@@ -80,34 +80,34 @@ final class KubaiToolbarButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let radius: CGFloat = 7
+        let radius: CGFloat = 7.5
         let pill = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
-
-        let accentBlue = NSColor(srgbRed: 0.0, green: 0.478, blue: 1.0, alpha: 1.0)
-        let accentBlueDark = NSColor(srgbRed: 0.0, green: 0.40, blue: 0.84, alpha: 1.0)
-        let destructiveRed = NSColor(srgbRed: 0.843, green: 0.0, blue: 0.082, alpha: 1.0)
 
         var bgColor: NSColor?
         var ringColor: NSColor?
         var iconColor: NSColor
 
         if !isEnabled {
-            iconColor = NSColor.labelColor.withAlphaComponent(0.26)
-        } else if isActive {
-            bgColor = accentBlue.withAlphaComponent(0.14)
-            ringColor = accentBlue.withAlphaComponent(0.28)
-            iconColor = accentBlueDark
+            iconColor = GazeTheme.inkPrimaryNS.withAlphaComponent(0.24)
         } else if isAccent {
-            bgColor = isHovered ? accentBlue.withAlphaComponent(0.13) : nil
-            iconColor = accentBlueDark
+            bgColor = isPressed
+                ? GazeTheme.primaryActionBgNS.withAlphaComponent(0.88)
+                : (isHovered ? GazeTheme.primaryActionBgHoverNS : GazeTheme.primaryActionBgNS)
+            iconColor = GazeTheme.primaryActionFgNS
+        } else if isActive {
+            bgColor = GazeTheme.accentNS.withAlphaComponent(0.12)
+            ringColor = GazeTheme.accentNS.withAlphaComponent(0.26)
+            iconColor = GazeTheme.accentStrongNS
         } else if isDestructiveHover && isHovered {
-            bgColor = NSColor.systemRed.withAlphaComponent(0.11)
-            iconColor = destructiveRed
+            bgColor = GazeTheme.destructiveNS.withAlphaComponent(0.12)
+            iconColor = GazeTheme.destructiveNS
         } else {
             bgColor = isPressed
-                ? NSColor.labelColor.withAlphaComponent(0.12)
-                : (isHovered ? NSColor.labelColor.withAlphaComponent(0.075) : nil)
-            iconColor = NSColor.labelColor.withAlphaComponent(0.88)
+                ? GazeTheme.pressFillNS
+                : (isHovered ? GazeTheme.hoverFillNS : nil)
+            iconColor = isHovered
+                ? GazeTheme.inkPrimaryNS
+                : GazeTheme.inkPrimaryNS.withAlphaComponent(0.82)
         }
 
         if let bgColor {
@@ -116,15 +116,21 @@ final class KubaiToolbarButton: NSView {
             ctx.fillPath()
         }
         if let ringColor {
-            let insetPill = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius - 0.5, cornerHeight: radius - 0.5, transform: nil)
+            let insetPill = CGPath(
+                roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                cornerWidth: radius - 0.5,
+                cornerHeight: radius - 0.5,
+                transform: nil
+            )
             ctx.addPath(insetPill)
             ctx.setStrokeColor(ringColor.cgColor)
             ctx.setLineWidth(1)
             ctx.strokePath()
         }
 
-        let iconSize: CGFloat = 17
-        let img = KubaiIcon.image(iconName, size: iconSize, strokeWidth: 1.75, tint: iconColor)
+        let iconSize: CGFloat = 16.5
+        let stroke: CGFloat = isAccent ? 2.0 : 1.7
+        let img = KubaiIcon.image(iconName, size: iconSize, strokeWidth: stroke, tint: iconColor)
         let drawRect = NSRect(
             x: round((bounds.width - iconSize) * 0.5),
             y: round((bounds.height - iconSize) * 0.5),
@@ -149,8 +155,9 @@ final class InplaceToolbarView: NSVisualEffectView {
     private var toolButtons: [AnnotationTool: KubaiToolbarButton] = [:]
     private var undoButton: KubaiToolbarButton!
     private var redoButton: KubaiToolbarButton!
+    private let tintOverlay = NSView()
 
-    static let barHeight: CGFloat = 40
+    static let barHeight: CGFloat = 42
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 520, height: Self.barHeight))
@@ -158,26 +165,39 @@ final class InplaceToolbarView: NSVisualEffectView {
         blendingMode = .withinWindow
         state = .active
         wantsLayer = true
-        layer?.cornerRadius = 11
+        layer?.cornerRadius = 12
         layer?.masksToBounds = true
         layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.22
-        layer?.shadowRadius = 14
-        layer?.shadowOffset = CGSize(width: 0, height: -4)
+        layer?.borderColor = GazeTheme.borderStrongNS.cgColor
+
+        tintOverlay.wantsLayer = true
+        tintOverlay.autoresizingMask = [.width, .height]
+        addSubview(tintOverlay)
 
         buildContents()
+        updateChromeAppearance()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateChromeAppearance()
+    }
+
+    private func updateChromeAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = GazeTheme.borderStrongNS.cgColor
+            tintOverlay.layer?.backgroundColor = GazeTheme.toolbarTintNS.cgColor
+        }
+    }
+
     private func buildContents() {
         let paddingX: CGFloat = 7
         let btnSize: CGFloat = 30
         let gap: CGFloat = 2
-        let dividerWidth: CGFloat = 11
+        let dividerWidth: CGFloat = 13
 
         var x = paddingX
         let y = round((Self.barHeight - btnSize) * 0.5)
@@ -189,12 +209,12 @@ final class InplaceToolbarView: NSVisualEffectView {
         }
 
         func addDivider() {
-            x += 3
-            let div = NSView(frame: NSRect(x: x, y: 11, width: 1, height: Self.barHeight - 22))
+            x += 4
+            let div = NSView(frame: NSRect(x: x, y: 12, width: 1, height: Self.barHeight - 24))
             div.wantsLayer = true
-            div.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+            div.layer?.backgroundColor = GazeTheme.borderSubtleNS.cgColor
             addSubview(div)
-            x += dividerWidth - 3
+            x += dividerWidth - 4
         }
 
         // 8 canonical annotation tools (Kubai Icons)
@@ -223,7 +243,7 @@ final class InplaceToolbarView: NSVisualEffectView {
 
         addDivider()
 
-        // Actions: Pin, Save, Cancel, Copy (primary accent)
+        // Actions: Pin, Save, Cancel, Copy (high-contrast graphite primary pill)
         let pinBtn = KubaiToolbarButton(icon: .pin, tooltip: "Pin to Screen (⌘P)") { [weak self] in
             self?.onPin?()
         }
@@ -248,10 +268,12 @@ final class InplaceToolbarView: NSVisualEffectView {
         addButton(pinBtn)
         addButton(saveBtn)
         addButton(cancelBtn)
+        x += 2
         addButton(copyBtn)
 
         let totalWidth = x - gap + paddingX
         frame = NSRect(x: 0, y: 0, width: totalWidth, height: Self.barHeight)
+        tintOverlay.frame = bounds
     }
 
     func sync(activeTool: AnnotationTool, canUndo: Bool, canRedo: Bool) {

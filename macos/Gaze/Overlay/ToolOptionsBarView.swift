@@ -13,6 +13,7 @@ final class ToolOptionsBarView: NSVisualEffectView {
 
     static let barHeight: CGFloat = 36
 
+    private let tintOverlay = NSView()
     private var currentTool: AnnotationTool = .select
     private var currentColorHex: String = "#EF4444"
     private var currentStrokeWidth: CGFloat = 3
@@ -31,15 +32,28 @@ final class ToolOptionsBarView: NSVisualEffectView {
         layer?.cornerRadius = Self.barHeight * 0.5
         layer?.masksToBounds = true
         layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.18
-        layer?.shadowRadius = 10
-        layer?.shadowOffset = CGSize(width: 0, height: -3)
+        layer?.borderColor = GazeTheme.borderStrongNS.cgColor
+
+        tintOverlay.wantsLayer = true
+        tintOverlay.autoresizingMask = [.width, .height]
+        addSubview(tintOverlay)
+        updateChromeAppearance()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateChromeAppearance()
+    }
+
+    private func updateChromeAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = GazeTheme.borderStrongNS.cgColor
+            tintOverlay.layer?.backgroundColor = GazeTheme.toolbarTintNS.cgColor
+        }
+    }
 
     func configure(
         tool: AnnotationTool,
@@ -63,7 +77,7 @@ final class ToolOptionsBarView: NSVisualEffectView {
     }
 
     private func rebuild() {
-        subviews.forEach { $0.removeFromSuperview() }
+        subviews.filter { $0 !== tintOverlay }.forEach { $0.removeFromSuperview() }
 
         var x: CGFloat = 10
         let h = Self.barHeight
@@ -72,13 +86,12 @@ final class ToolOptionsBarView: NSVisualEffectView {
             x += 4
             let div = NSView(frame: NSRect(x: x, y: 10, width: 1, height: h - 20))
             div.wantsLayer = true
-            div.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+            div.layer?.backgroundColor = GazeTheme.borderSubtleNS.cgColor
             addSubview(div)
             x += 9
         }
 
         if currentTool == .blur {
-            // Blur style segmented pills: Mosaic / Blur / Blackout
             for style in BlurStyle.allCases {
                 let pill = OptionPillButton(
                     title: style.label,
@@ -107,7 +120,7 @@ final class ToolOptionsBarView: NSVisualEffectView {
                 let widths: [CGFloat] = [2, 3, 5, 8]
                 for w in widths {
                     let dotBtn = StrokeDotButton(
-                        dotDiameter: min(13, max(5, w + 3)),
+                        dotDiameter: min(12, max(4.5, w + 2.5)),
                         active: abs(currentStrokeWidth - w) < 0.5
                     ) { [weak self] in
                         self?.currentStrokeWidth = w
@@ -179,6 +192,7 @@ final class ToolOptionsBarView: NSVisualEffectView {
             for swatch in AnnotationColor.palette {
                 let btn = ColorSwatchButton(
                     color: swatch.nsColor,
+                    tooltip: swatch.name,
                     active: currentColorHex.caseInsensitiveCompare(swatch.hex) == .orderedSame
                 ) { [weak self] in
                     self?.currentColorHex = swatch.hex
@@ -192,6 +206,7 @@ final class ToolOptionsBarView: NSVisualEffectView {
         }
 
         frame = NSRect(x: frame.minX, y: frame.minY, width: x + 8, height: h)
+        tintOverlay.frame = bounds
     }
 
     @objc private func blurSliderChanged(_ sender: NSSlider) {
@@ -204,16 +219,37 @@ private final class ColorSwatchButton: NSView {
     let color: NSColor
     let active: Bool
     let onClick: () -> Void
+    private var isHovered = false
+    private var trackingArea: NSTrackingArea?
 
-    init(color: NSColor, active: Bool, onClick: @escaping () -> Void) {
+    init(color: NSColor, tooltip: String, active: Bool, onClick: @escaping () -> Void) {
         self.color = color
         self.active = active
         self.onClick = onClick
         super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+        self.toolTip = tooltip
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
 
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) {
@@ -223,18 +259,24 @@ private final class ColorSwatchButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let circleRect = bounds.insetBy(dx: 3, dy: 3)
-        ctx.setFillColor(color.cgColor)
-        ctx.fillEllipse(in: circleRect)
-        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.18).cgColor)
-        ctx.setLineWidth(1)
-        ctx.strokeEllipse(in: circleRect)
 
         if active {
-            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-            ctx.setLineWidth(1.8)
-            ctx.strokeEllipse(in: bounds.insetBy(dx: 1, dy: 1))
+            ctx.setStrokeColor(GazeTheme.inkPrimaryNS.withAlphaComponent(0.75).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.strokeEllipse(in: bounds.insetBy(dx: 1.25, dy: 1.25))
+        } else if isHovered {
+            ctx.setStrokeColor(GazeTheme.inkPrimaryNS.withAlphaComponent(0.28).cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.strokeEllipse(in: bounds.insetBy(dx: 1.5, dy: 1.5))
         }
+
+        let inset: CGFloat = active ? 3.8 : (isHovered ? 3.2 : 3.6)
+        let circleRect = bounds.insetBy(dx: inset, dy: inset)
+        ctx.setFillColor(color.cgColor)
+        ctx.fillEllipse(in: circleRect)
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.16).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokeEllipse(in: circleRect)
     }
 }
 
@@ -242,6 +284,8 @@ private final class StrokeDotButton: NSView {
     let dotDiameter: CGFloat
     let active: Bool
     let onClick: () -> Void
+    private var isHovered = false
+    private var trackingArea: NSTrackingArea?
 
     init(dotDiameter: CGFloat, active: Bool, onClick: @escaping () -> Void) {
         self.dotDiameter = dotDiameter
@@ -253,6 +297,24 @@ private final class StrokeDotButton: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) {
             onClick()
@@ -262,12 +324,21 @@ private final class StrokeDotButton: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         if active {
-            ctx.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor)
-            ctx.fillEllipse(in: bounds.insetBy(dx: 1, dy: 1))
+            ctx.setFillColor(GazeTheme.accentNS.withAlphaComponent(0.12).cgColor)
+            ctx.fillEllipse(in: bounds.insetBy(dx: 1.5, dy: 1.5))
+            ctx.setStrokeColor(GazeTheme.accentNS.withAlphaComponent(0.28).cgColor)
+            ctx.setLineWidth(1)
+            ctx.strokeEllipse(in: bounds.insetBy(dx: 1.5, dy: 1.5))
+        } else if isHovered {
+            ctx.setFillColor(GazeTheme.hoverFillNS.cgColor)
+            ctx.fillEllipse(in: bounds.insetBy(dx: 1.5, dy: 1.5))
         }
+
         let r = dotDiameter * 0.5
         let dotRect = CGRect(x: bounds.midX - r, y: bounds.midY - r, width: dotDiameter, height: dotDiameter)
-        let dotColor = active ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.75)
+        let dotColor = active
+            ? GazeTheme.accentStrongNS
+            : (isHovered ? GazeTheme.inkPrimaryNS : GazeTheme.inkPrimaryNS.withAlphaComponent(0.72))
         ctx.setFillColor(dotColor.cgColor)
         ctx.fillEllipse(in: dotRect)
     }
@@ -278,6 +349,8 @@ private final class OptionPillButton: NSView {
     let active: Bool
     let onClick: () -> Void
     private let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    private var isHovered = false
+    private var trackingArea: NSTrackingArea?
 
     init(title: String, active: Bool, onClick: @escaping () -> Void) {
         self.title = title
@@ -294,6 +367,24 @@ private final class OptionPillButton: NSView {
         return NSSize(width: ceil(size.width) + 18, height: 24)
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) {
             onClick()
@@ -302,23 +393,31 @@ private final class OptionPillButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let pill = CGPath(roundedRect: bounds, cornerWidth: bounds.height * 0.5, cornerHeight: bounds.height * 0.5, transform: nil)
-        let bg = active
-            ? NSColor.controlAccentColor.withAlphaComponent(0.14)
-            : NSColor.labelColor.withAlphaComponent(0.06)
+        let radius = bounds.height * 0.5
+        let pill = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let bg: NSColor
+        if active {
+            bg = GazeTheme.accentNS.withAlphaComponent(0.12)
+        } else if isHovered {
+            bg = GazeTheme.hoverFillNS
+        } else {
+            bg = GazeTheme.inkPrimaryNS.withAlphaComponent(0.045)
+        }
         ctx.addPath(pill)
         ctx.setFillColor(bg.cgColor)
         ctx.fillPath()
 
         if active {
-            let ring = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: bounds.height * 0.5, cornerHeight: bounds.height * 0.5, transform: nil)
+            let ring = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: radius - 0.5, cornerHeight: radius - 0.5, transform: nil)
             ctx.addPath(ring)
-            ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.28).cgColor)
+            ctx.setStrokeColor(GazeTheme.accentNS.withAlphaComponent(0.28).cgColor)
             ctx.setLineWidth(1)
             ctx.strokePath()
         }
 
-        let fg = active ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.8)
+        let fg = active
+            ? GazeTheme.accentStrongNS
+            : (isHovered ? GazeTheme.inkPrimaryNS : GazeTheme.inkPrimaryNS.withAlphaComponent(0.78))
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: fg]
         let textSize = (title as NSString).size(withAttributes: attrs)
         let origin = CGPoint(

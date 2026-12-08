@@ -22,6 +22,7 @@
 		7A89662DBB4FCE997557D1FD /* AnnotationDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D47A73016A4EC84C5587EB5B /* AnnotationDocumentTests.swift */; };
 		85D95B13C177CCB447219F63 /* AnnotationRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 154EE17C73C0E6665324FA75 /* AnnotationRenderer.swift */; };
 		8BB6F44BFDA236CA0F280FDA /* OverlayCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F605CF1544C71D0213C80141 /* OverlayCanvasView.swift */; };
+		937F9660761F32C245C0F00F /* GazeTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1350DF8B557FDA9B4B9400C8 /* GazeTheme.swift */; };
 		982332D21EB905856494FDD6 /* PinPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C07C02B6A669CFB04A571E /* PinPanel.swift */; };
 		AD3ECBFF988144A74B22794D /* ToolOptionsBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D82A6365F4E95390E940ADC /* ToolOptionsBarView.swift */; };
 		ADD8A0AAB525B7789EB367BE /* VisualSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A9CE8B37E36CC38D9544D80 /* VisualSnapshotTests.swift */; };
@@ -46,6 +47,7 @@
 
 /* Begin PBXFileReference section */
 		0D82A6365F4E95390E940ADC /* ToolOptionsBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolOptionsBarView.swift; sourceTree = "<group>"; };
+		1350DF8B557FDA9B4B9400C8 /* GazeTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GazeTheme.swift; sourceTree = "<group>"; };
 		154EE17C73C0E6665324FA75 /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
 		2B13776891AC2795E971A74C /* InplaceToolbarLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InplaceToolbarLayout.swift; sourceTree = "<group>"; };
 		3693697751BF96CB10265091 /* GazeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GazeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -101,6 +103,7 @@
 				43E92044B2B067618E22137F /* Pin */,
 				95DC6BBF402B655055B289C0 /* Preferences */,
 				93963BFC2BC87FD7CBC07896 /* Resources */,
+				53A24123D51931D891FDA368 /* Theme */,
 			);
 			path = Gaze;
 			sourceTree = "<group>";
@@ -111,6 +114,14 @@
 				A9C07C02B6A669CFB04A571E /* PinPanel.swift */,
 			);
 			path = Pin;
+			sourceTree = "<group>";
+		};
+		53A24123D51931D891FDA368 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				1350DF8B557FDA9B4B9400C8 /* GazeTheme.swift */,
+			);
+			path = Theme;
 			sourceTree = "<group>";
 		};
 		5B306F612DBD85829E831C32 = {
@@ -310,6 +321,7 @@
 				E2C13E1C22A6C5DE94EE81E6 /* AppController.swift in Sources */,
 				F35C0D7C8924439F51C5B234 /* CaptureEngine.swift in Sources */,
 				558AA31E38CA722D2CA8B782 /* GazeApp.swift in Sources */,
+				937F9660761F32C245C0F00F /* GazeTheme.swift in Sources */,
 				BE514249E2AFFD02B07A75DD /* HotkeyManager.swift in Sources */,
 				73A53CA645FD68AFFF87994D /* InplaceToolbarLayout.swift in Sources */,
 				F7A6650D5B2635BACCC2CDE0 /* InplaceToolbarView.swift in Sources */,

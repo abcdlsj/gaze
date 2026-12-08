@@ -227,50 +227,99 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     private func drawSelectionChrome(_ rect: CGRect, in ctx: CGContext) {
         ctx.saveGState()
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
-        ctx.setLineWidth(1.5)
+
+        // Outer soft dark hairline so selection reads crisply over both light and dark wallpapers
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
+        ctx.setLineWidth(2.5)
         ctx.stroke(rect)
 
-        // Subtle outer blue accent hairline
-        ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor)
-        ctx.setLineWidth(1)
-        ctx.stroke(rect.insetBy(dx: -1, dy: -1))
+        // Crisp luminous white inner border
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.96).cgColor)
+        ctx.setLineWidth(1.25)
+        ctx.stroke(rect)
+
+        // Subtle optical viewfinder corner L-brackets
+        let arm: CGFloat = min(11, min(rect.width, rect.height) * 0.22)
+        if arm >= 5 {
+            let bracketPath = CGMutablePath()
+            let r = rect.insetBy(dx: -1.5, dy: -1.5)
+            // Top-left
+            bracketPath.move(to: CGPoint(x: r.minX, y: r.minY + arm))
+            bracketPath.addLine(to: CGPoint(x: r.minX, y: r.minY))
+            bracketPath.addLine(to: CGPoint(x: r.minX + arm, y: r.minY))
+            // Top-right
+            bracketPath.move(to: CGPoint(x: r.maxX - arm, y: r.minY))
+            bracketPath.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            bracketPath.addLine(to: CGPoint(x: r.maxX, y: r.minY + arm))
+            // Bottom-right
+            bracketPath.move(to: CGPoint(x: r.maxX, y: r.maxY - arm))
+            bracketPath.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+            bracketPath.addLine(to: CGPoint(x: r.maxX - arm, y: r.maxY))
+            // Bottom-left
+            bracketPath.move(to: CGPoint(x: r.minX + arm, y: r.maxY))
+            bracketPath.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+            bracketPath.addLine(to: CGPoint(x: r.minX, y: r.maxY - arm))
+
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.addPath(bracketPath)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
+            ctx.setLineWidth(3.5)
+            ctx.strokePath()
+
+            ctx.addPath(bracketPath)
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.98).cgColor)
+            ctx.setLineWidth(2.0)
+            ctx.strokePath()
+        }
 
         // Resize handles when in select mode (no active drawing tool)
         if document.activeTool == .select {
             for handle in ResizeHandle.allCases {
                 let pt = handlePoint(handle, for: rect)
-                let handleRect = CGRect(x: pt.x - 4, y: pt.y - 4, width: 8, height: 8)
+                let handleRect = CGRect(x: pt.x - 4.25, y: pt.y - 4.25, width: 8.5, height: 8.5)
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: NSColor.black.withAlphaComponent(0.32).cgColor)
                 ctx.setFillColor(NSColor.white.cgColor)
                 ctx.fillEllipse(in: handleRect)
-                ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-                ctx.setLineWidth(1.5)
+                ctx.restoreGState()
+
+                ctx.setStrokeColor(NSColor(srgbRed: 0.11, green: 0.11, blue: 0.13, alpha: 0.68).cgColor)
+                ctx.setLineWidth(1.2)
                 ctx.strokeEllipse(in: handleRect)
             }
         }
 
-        // Dimension badge (e.g. "1280 × 720")
+        // Refined frosted obsidian dimension pill (e.g. "1280 × 720")
         let pxW = Int(round(rect.width * snapshot.backingScale))
         let pxH = Int(round(rect.height * snapshot.backingScale))
         let badgeText = "\(pxW) × \(pxH)"
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor.white,
+            .foregroundColor: GazeTheme.hudPillTextNS,
         ]
         let textSize = (badgeText as NSString).size(withAttributes: attrs)
-        let pillSize = CGSize(width: textSize.width + 14, height: 22)
-        let badgeY = rect.minY >= pillSize.height + 8 ? rect.minY - pillSize.height - 6 : rect.minY + 6
+        let pillSize = CGSize(width: textSize.width + 16, height: 22)
+        let badgeY = rect.minY >= pillSize.height + 10 ? rect.minY - pillSize.height - 8 : rect.minY + 8
         let badgeX = max(8, min(bounds.width - pillSize.width - 8, rect.minX))
         let pillRect = CGRect(x: badgeX, y: badgeY, width: pillSize.width, height: pillSize.height)
 
-        let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 6.5, cornerHeight: 6.5, transform: nil)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: NSColor.black.withAlphaComponent(0.26).cgColor)
         ctx.addPath(pillPath)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.72).cgColor)
+        ctx.setFillColor(GazeTheme.hudPillBgNS.cgColor)
         ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.addPath(CGPath(roundedRect: pillRect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.setStrokeColor(GazeTheme.hudPillBorderNS.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
 
         (badgeText as NSString).draw(
-            at: CGPoint(x: pillRect.minX + 7, y: pillRect.minY + (pillSize.height - textSize.height) * 0.5),
+            at: CGPoint(x: pillRect.minX + 8, y: pillRect.minY + (pillSize.height - textSize.height) * 0.5),
             withAttributes: attrs
         )
 
@@ -280,30 +329,57 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private func drawHoveredWindowHighlight(_ win: DetectedWindow, in ctx: CGContext) {
         ctx.saveGState()
         let rect = win.localRect
-        ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
-        ctx.setLineWidth(2.5)
+
+        // Subtle interior lift + crisp double-stroke border
+        ctx.setFillColor(GazeTheme.accentNS.withAlphaComponent(0.045).cgColor)
+        ctx.fill(rect)
+
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.28).cgColor)
+        ctx.setLineWidth(3.0)
+        ctx.stroke(rect)
+
+        ctx.setStrokeColor(GazeTheme.accentNS.withAlphaComponent(0.92).cgColor)
+        ctx.setLineWidth(1.75)
         ctx.stroke(rect)
 
         let label = win.ownerName.isEmpty ? "Window" : win.ownerName
         let pxW = Int(round(rect.width * snapshot.backingScale))
         let pxH = Int(round(rect.height * snapshot.backingScale))
-        let title = "\(label) · \(pxW) × \(pxH)  (Click to capture, drag for area)"
-        let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
-        let sz = (title as NSString).size(withAttributes: attrs)
+        let titleAttr = NSMutableAttributedString(
+            string: label,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                .foregroundColor: GazeTheme.hudPillTextNS,
+            ]
+        )
+        titleAttr.append(NSAttributedString(
+            string: "  \(pxW) × \(pxH)",
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: GazeTheme.hudPillSubtextNS,
+            ]
+        ))
+        let sz = titleAttr.size()
         let pill = CGRect(
-            x: max(12, min(bounds.width - sz.width - 28, rect.minX + 8)),
-            y: max(12, rect.minY + 8),
-            width: sz.width + 16,
+            x: max(12, min(bounds.width - sz.width - 28, rect.minX + 10)),
+            y: max(12, rect.minY + 10),
+            width: ceil(sz.width) + 18,
             height: 24
         )
-        ctx.addPath(CGPath(roundedRect: pill, cornerWidth: 7, cornerHeight: 7, transform: nil))
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.75).cgColor)
+        let pillPath = CGPath(roundedRect: pill, cornerWidth: 7, cornerHeight: 7, transform: nil)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: NSColor.black.withAlphaComponent(0.28).cgColor)
+        ctx.addPath(pillPath)
+        ctx.setFillColor(GazeTheme.hudPillBgNS.cgColor)
         ctx.fillPath()
-        (title as NSString).draw(
-            at: CGPoint(x: pill.minX + 8, y: pill.minY + (pill.height - sz.height) * 0.5),
-            withAttributes: attrs
-        )
+        ctx.restoreGState()
+
+        ctx.addPath(CGPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6.5, cornerHeight: 6.5, transform: nil))
+        ctx.setStrokeColor(GazeTheme.hudPillBorderNS.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+
+        titleAttr.draw(at: CGPoint(x: pill.minX + 9, y: pill.minY + (pill.height - sz.height) * 0.5))
         ctx.restoreGState()
     }
 
@@ -520,17 +596,22 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         commitInlineTextIfNeeded()
 
         let field = NSTextField(frame: NSRect(
-            x: selectionOrigin.x + localPoint.x - 4,
-            y: selectionOrigin.y + localPoint.y - 4,
-            width: 240,
-            height: max(28, document.fontSize + 12)
+            x: selectionOrigin.x + localPoint.x - 6,
+            y: selectionOrigin.y + localPoint.y - 6,
+            width: 248,
+            height: max(30, document.fontSize + 14)
         ))
         field.font = NSFont.systemFont(ofSize: document.fontSize, weight: .semibold)
         field.textColor = NSColor(hex: document.colorHex) ?? .systemRed
-        field.backgroundColor = NSColor.black.withAlphaComponent(0.28)
+        field.backgroundColor = GazeTheme.hudPillBgNS
+        field.drawsBackground = true
         field.isBezeled = false
-        field.isBordered = true
+        field.isBordered = false
         field.focusRingType = .none
+        field.wantsLayer = true
+        field.layer?.cornerRadius = 7
+        field.layer?.borderWidth = 1
+        field.layer?.borderColor = GazeTheme.hudPillBorderNS.cgColor
         field.placeholderString = "Type text…"
         field.delegate = self
 

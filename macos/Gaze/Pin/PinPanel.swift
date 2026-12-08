@@ -36,7 +36,10 @@ final class PinPanel: NSPanel {
         content.frame = NSRect(origin: .zero, size: screenRect.size)
         content.autoresizingMask = [.width, .height]
         contentView = content
+        self.pinContentView = content
     }
+
+    private weak var pinContentView: PinContentView?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -60,6 +63,7 @@ final class PinPanel: NSPanel {
             height: newSize.height
         )
         setFrame(newFrame, display: true)
+        pinContentView?.showZoomBadge(percent: Int(round(zoomScale * 100)))
     }
 
     func dismissPin() {
@@ -97,16 +101,48 @@ final class PinPanel: NSPanel {
 private final class PinContentView: NSView {
     private let image: NSImage
     private weak var panel: PinPanel?
+    private let zoomBadge = NSTextField(labelWithString: "")
+    private var hideBadgeWorkItem: DispatchWorkItem?
 
     init(image cgImage: CGImage, panel: PinPanel) {
         self.image = NSImage(cgImage: cgImage, size: panel.frame.size)
         self.panel = panel
         super.init(frame: NSRect(origin: .zero, size: panel.frame.size))
         wantsLayer = true
-        layer?.cornerRadius = 8
+        layer?.cornerRadius = 10
         layer?.masksToBounds = true
         layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.32).cgColor
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
+
+        zoomBadge.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        zoomBadge.textColor = GazeTheme.hudPillTextNS
+        zoomBadge.alignment = .center
+        zoomBadge.wantsLayer = true
+        zoomBadge.layer?.backgroundColor = GazeTheme.hudPillBgNS.cgColor
+        zoomBadge.layer?.cornerRadius = 6
+        zoomBadge.layer?.borderWidth = 0.5
+        zoomBadge.layer?.borderColor = GazeTheme.hudPillBorderNS.cgColor
+        zoomBadge.alphaValue = 0
+        addSubview(zoomBadge)
+    }
+
+    func showZoomBadge(percent: Int) {
+        zoomBadge.stringValue = " \(percent)% "
+        zoomBadge.sizeToFit()
+        let w = zoomBadge.frame.width + 10
+        let h: CGFloat = 22
+        zoomBadge.frame = NSRect(x: 10, y: 10, width: w, height: h)
+        zoomBadge.alphaValue = 1
+
+        hideBadgeWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.22
+                self?.zoomBadge.animator().alphaValue = 0
+            }
+        }
+        hideBadgeWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85, execute: work)
     }
 
     @available(*, unavailable)

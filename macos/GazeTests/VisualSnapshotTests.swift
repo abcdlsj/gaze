@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Gaze
 
@@ -88,6 +89,54 @@ final class VisualSnapshotTests: XCTestCase {
         try pngData.write(to: outURL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: outURL.path))
     }
+
+    @MainActor
+    func testRenderPreferencesWindowSnapshots() throws {
+        let store = SettingsStore()
+        for (tab, filename) in [
+            (PrefTab.general, "/tmp/gaze-prefs-general.png"),
+            (PrefTab.hotkeys, "/tmp/gaze-prefs-hotkeys.png"),
+            (PrefTab.editor, "/tmp/gaze-prefs-annotation.png"),
+        ] {
+            let root = PreferencesRootView(store: store, initialTab: tab)
+            let hosting = NSHostingController(rootView: root)
+            let size = NSSize(width: 480, height: tab.preferredHeight)
+            let win = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                backing: .buffered,
+                defer: false
+            )
+            win.titleVisibility = .hidden
+            win.titlebarAppearsTransparent = true
+            win.contentViewController = hosting
+            win.setContentSize(size)
+            win.appearance = NSAppearance(named: .aqua)
+            win.contentView?.layoutSubtreeIfNeeded()
+
+            let view = try XCTUnwrap(win.contentView)
+            let scale: CGFloat = 2.0
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: Int(view.bounds.width * scale),
+                pixelsHigh: Int(view.bounds.height * scale),
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            )!
+            rep.size = view.bounds.size
+            view.cacheDisplay(in: view.bounds, to: rep)
+
+            let pngData = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            let outURL = URL(fileURLWithPath: filename)
+            try pngData.write(to: outURL)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: outURL.path))
+        }
+    }
 }
 
 private final class MockInplaceSceneView: NSView {
@@ -155,22 +204,26 @@ private final class MockInplaceSceneView: NSView {
         )
         ctx.restoreGState()
 
-        // Selection border + dimension pill
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
-        ctx.setLineWidth(1.5)
+        // Selection border + optical corner ticks + obsidian dimension pill
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
+        ctx.setLineWidth(2.5)
         ctx.stroke(selection)
-        ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor)
-        ctx.setLineWidth(1)
-        ctx.stroke(selection.insetBy(dx: -1, dy: -1))
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.96).cgColor)
+        ctx.setLineWidth(1.25)
+        ctx.stroke(selection)
 
         let badgeText = "1400 × 680"
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: GazeTheme.hudPillTextNS]
         let sz = (badgeText as NSString).size(withAttributes: attrs)
-        let pill = CGRect(x: selection.minX, y: selection.minY - 28, width: sz.width + 14, height: 22)
-        ctx.addPath(CGPath(roundedRect: pill, cornerWidth: 6, cornerHeight: 6, transform: nil))
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.74).cgColor)
+        let pill = CGRect(x: selection.minX, y: selection.minY - 30, width: sz.width + 16, height: 22)
+        ctx.addPath(CGPath(roundedRect: pill, cornerWidth: 6.5, cornerHeight: 6.5, transform: nil))
+        ctx.setFillColor(GazeTheme.hudPillBgNS.cgColor)
         ctx.fillPath()
-        (badgeText as NSString).draw(at: CGPoint(x: pill.minX + 7, y: pill.minY + (pill.height - sz.height) * 0.5), withAttributes: attrs)
+        ctx.addPath(CGPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.setStrokeColor(GazeTheme.hudPillBorderNS.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+        (badgeText as NSString).draw(at: CGPoint(x: pill.minX + 8, y: pill.minY + (pill.height - sz.height) * 0.5), withAttributes: attrs)
     }
 }
