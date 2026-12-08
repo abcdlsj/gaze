@@ -1,6 +1,9 @@
 import AppKit
 import CoreGraphics
-import CoreImage
+// The SDK shipped with Xcode 16.4 (macos-15 CI runner) does not yet mark `CIContext` as
+// `Sendable`, so importing CoreImage with `@preconcurrency` keeps `ciContext` compiling under
+// Swift 6 strict concurrency on both the older CI toolchain and newer local SDKs.
+@preconcurrency import CoreImage
 
 /// Shared CoreGraphics + CoreImage renderer for live in-place annotation and crisp Retina export.
 /// All drawing operates in Y-down local coordinates (origin at selection top-left).
