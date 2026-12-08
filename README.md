@@ -21,7 +21,7 @@
   <a href="https://github.com/abcdlsj/gaze/releases">
     <img src="https://img.shields.io/github/downloads/abcdlsj/gaze/total?style=flat-square&color=141416&labelColor=27272a" alt="Downloads">
   </a>
-  <img src="https://img.shields.io/badge/Platform-macOS%2012%2B%20%7C%20Windows-141416?style=flat-square&logo=apple&logoColor=white&labelColor=27272a" alt="macOS 12+ | Windows">
+  <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20%7C%20Windows-141416?style=flat-square&logo=apple&logoColor=white&labelColor=27272a" alt="macOS 14+ | Windows">
   <img src="https://img.shields.io/badge/Rust-Tauri%20v2-141416?style=flat-square&logo=rust&logoColor=white&labelColor=27272a" alt="Rust + Tauri v2">
   <a href="https://github.com/abcdlsj/gaze/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/abcdlsj/gaze/ci.yml?branch=main&style=flat-square&label=CI&labelColor=27272a" alt="CI">
@@ -99,7 +99,7 @@ Most screenshot tools force a trade-off between speed, precision, and restraint:
 ### Native Craft & Privacy
 - **120Hz ProMotion & Retina Ready**: Crisp 2× canvas rendering, optional 1× Retina downscale on export, and smart `PNG` / `Auto` (PNG or JPEG) format selection.
 - **Signed In-App Updates**: Optional seamless updates verified locally with Ed25519 signatures.
-- **Offline & Private**: Zero analytics, zero cloud uploads, and full cross-platform support on **macOS 12+** (Universal Apple Silicon + Intel) and **Windows**.
+- **Offline & Private**: Zero analytics, zero cloud uploads, and full cross-platform support on **macOS 14+** (Universal Apple Silicon + Intel) and **Windows**.
 
 ---
 

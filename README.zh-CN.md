@@ -21,7 +21,7 @@
   <a href="https://github.com/abcdlsj/gaze/releases">
     <img src="https://img.shields.io/github/downloads/abcdlsj/gaze/total?style=flat-square&color=141416&labelColor=27272a" alt="总下载量">
   </a>
-  <img src="https://img.shields.io/badge/Platform-macOS%2012%2B%20%7C%20Windows-141416?style=flat-square&logo=apple&logoColor=white&labelColor=27272a" alt="macOS 12+ | Windows">
+  <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20%7C%20Windows-141416?style=flat-square&logo=apple&logoColor=white&labelColor=27272a" alt="macOS 14+ | Windows">
   <img src="https://img.shields.io/badge/Rust-Tauri%20v2-141416?style=flat-square&logo=rust&logoColor=white&labelColor=27272a" alt="Rust + Tauri v2">
   <a href="https://github.com/abcdlsj/gaze/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/abcdlsj/gaze/ci.yml?branch=main&style=flat-square&label=CI&labelColor=27272a" alt="CI 状态">
@@ -99,7 +99,7 @@
 ### 原生打磨与隐私克制
 - **120Hz ProMotion 与 Retina 优化**：清晰的高分屏渲染，支持导出时可选降采样至 1×，以及 `PNG` / `Auto`（自动 PNG/JPEG）智能保存格式。
 - **Ed25519 签名平滑更新**：内置应用内检查更新，安装包经过本地 Ed25519 签名校验。
-- **离线优先与跨平台**：零埋点、不上传图片，完整支持 **macOS 12+**（Apple Silicon & Intel 通用包）与 **Windows**。
+- **离线优先与跨平台**：零埋点、不上传图片，完整支持 **macOS 14+**（Apple Silicon & Intel 通用包）与 **Windows**。
 
 ---
 
