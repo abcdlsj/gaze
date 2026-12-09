@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
+  Check,
   Copy,
   Crop,
   Download,
@@ -450,7 +451,7 @@ export function EditorToolbar({
                     className={`${toolbarMenuItemClass(active)} tabular-nums`}
                   >
                     <span>{Math.round(z * 100)}%</span>
-                    {active && <span className="text-[#0066D6]">●</span>}
+                    {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#0066D6]" strokeWidth={2} aria-hidden="true" />}
                   </button>
                 );
               })}

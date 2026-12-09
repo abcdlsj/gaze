@@ -221,6 +221,7 @@ input[type="range"].gaze-slider::-webkit-slider-thumb:active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   height: 22px;
   padding: 0 7px;
   border: 1px solid rgba(0, 0, 0, 0.12);
@@ -261,4 +262,18 @@ input[type="range"].gaze-slider::-webkit-slider-thumb:active {
 .update-pill--compact {
   height: 20px;
   padding: 0 6px;
+}
+
+.update-pill svg {
+  flex-shrink: 0;
+}
+
+.update-pill-spin {
+  animation: update-pill-spin 0.9s linear infinite;
+}
+
+@keyframes update-pill-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

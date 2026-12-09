@@ -1,3 +1,5 @@
+import { AlertCircle, ArrowDown, ArrowUp, Loader2, RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
 import type { UpdateStatus } from "../types";
 
 interface UpdatePillProps {
@@ -29,37 +31,44 @@ export function UpdatePill({ status, onActivate, compact = false }: UpdatePillPr
     status.state === "installing";
 
   const versionLabel = status.latest ?? "";
-  let label: string;
+  let icon: ReactNode;
+  let text: string;
   let title: string;
 
   switch (status.state) {
     case "downloading": {
       const pct = Math.max(0, Math.min(99, status.progress || 0));
-      label = `↓ ${pct}%`;
+      icon = <ArrowDown size={12} strokeWidth={2} aria-hidden="true" />;
+      text = `${pct}%`;
       title = `Downloading v${versionLabel} (${pct}%)`;
       break;
     }
     case "verifying":
-      label = "↓ 99%";
+      icon = <ArrowDown size={12} strokeWidth={2} aria-hidden="true" />;
+      text = "99%";
       title = `Verifying signature for v${versionLabel}…`;
       break;
     case "ready_to_restart":
-      label = `↻ ${versionLabel}`;
+      icon = <RefreshCw size={12} strokeWidth={2} aria-hidden="true" />;
+      text = versionLabel;
       title = `v${versionLabel} ready — click to save & restart cleanly`;
       break;
     case "flushing":
     case "installing":
-      label = "↻ …";
+      icon = <Loader2 size={12} strokeWidth={2} className="update-pill-spin" aria-hidden="true" />;
+      text = "…";
       title = `Saving state & restarting into v${versionLabel}…`;
       break;
     case "error":
-      label = `↑ ${versionLabel} !`;
+      icon = <AlertCircle size={12} strokeWidth={2} aria-hidden="true" />;
+      text = versionLabel;
       title = status.error
         ? `Update failed: ${status.error} — click to retry`
         : "Update failed — click to retry";
       break;
     default:
-      label = `↑ ${versionLabel}`;
+      icon = <ArrowUp size={12} strokeWidth={2} aria-hidden="true" />;
+      text = versionLabel;
       title = status.can_apply
         ? `Update to v${versionLabel} — click to download & restart`
         : `v${versionLabel} available — click to open GitHub release`;
@@ -85,7 +94,8 @@ export function UpdatePill({ status, onActivate, compact = false }: UpdatePillPr
       title={title}
       onClick={onActivate}
     >
-      {label}
+      {icon}
+      <span>{text}</span>
     </button>
   );
 }
