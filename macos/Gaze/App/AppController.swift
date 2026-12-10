@@ -12,6 +12,7 @@ final class AppController {
     private var activeOverlay: OverlayPanel?
     private var pinnedPanels: [PinPanel] = []
     private var isCapturing = false
+    private var lastAppliedHotkeys: HotkeyConfig?
 
     func start() {
         statusBar.onCaptureArea = { [weak self] in self?.startAreaCapture() }
@@ -38,10 +39,15 @@ final class AppController {
         }
 
         settingsStore.onSettingsChanged = { [weak self] newSettings in
-            self?.hotkeyManager.apply(config: newSettings.hotkeys)
-            self?.statusBar.rebuildMenu(hotkeys: newSettings.hotkeys)
+            guard let self else { return }
+            if self.lastAppliedHotkeys != newSettings.hotkeys {
+                self.lastAppliedHotkeys = newSettings.hotkeys
+                self.hotkeyManager.apply(config: newSettings.hotkeys)
+                self.statusBar.rebuildMenu(hotkeys: newSettings.hotkeys)
+            }
         }
 
+        lastAppliedHotkeys = settingsStore.settings.hotkeys
         hotkeyManager.apply(config: settingsStore.settings.hotkeys)
         statusBar.rebuildMenu(hotkeys: settingsStore.settings.hotkeys)
 
@@ -130,6 +136,12 @@ final class AppController {
         panel.canvasView.onInlineTextEditingChanged = { [weak self] isEditing in
             guard let self, self.activeOverlay === panel else { return }
             self.hotkeyManager.setEscapeInterceptEnabled(!isEditing)
+        }
+        panel.canvasView.onEditorDefaultsChanged = { [weak self] editorDefaults in
+            guard let self else { return }
+            if self.settingsStore.settings.editor != editorDefaults {
+                self.settingsStore.settings.editor = editorDefaults
+            }
         }
         activeOverlay = panel
         panel.present()

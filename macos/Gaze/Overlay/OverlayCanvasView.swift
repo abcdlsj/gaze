@@ -39,6 +39,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private var trackingArea: NSTrackingArea?
 
     var onInlineTextEditingChanged: ((Bool) -> Void)?
+    var onEditorDefaultsChanged: ((EditorDefaults) -> Void)?
     var isEditingInlineText: Bool { activeTextField != nil }
 
     override var isFlipped: Bool { true }
@@ -115,44 +116,56 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             guard let self else { return }
             self.document.colorHex = hex
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
         optionsBarView.onStrokeWidthChange = { [weak self] width in
             guard let self else { return }
             self.document.strokeWidth = width
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
         optionsBarView.onFilledChange = { [weak self] filled in
             guard let self else { return }
             self.document.filled = filled
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
         optionsBarView.onPenStyleChange = { [weak self] style in
             guard let self else { return }
             self.document.penStyle = style
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
         optionsBarView.onBlurStyleChange = { [weak self] style in
             guard let self else { return }
             self.document.blurStyle = style
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
         optionsBarView.onBlurStrengthChange = { [weak self] strength in
             guard let self else { return }
             self.document.blurStrength = strength
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
         optionsBarView.onFontSizeChange = { [weak self] fontSize in
             guard let self else { return }
             self.document.fontSize = fontSize
             self.document.applyCurrentStyleToSelection()
+            self.persistEditorDefaults()
             self.needsDisplay = true
         }
+    }
+
+    private func persistEditorDefaults() {
+        let updated = document.persistedEditorDefaults(merging: settings.editor)
+        onEditorDefaultsChanged?(updated)
     }
 
     override func updateTrackingAreas() {

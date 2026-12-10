@@ -34,6 +34,9 @@ struct EditorDefaults: Codable, Equatable, Sendable {
     var defaultColorHex: String = "#EF4444"
     var strokeWidth: CGFloat = 3
     var fontSize: CGFloat = 16
+    var filled: Bool = false
+    var penStyle: PenStyle = .pen
+    var blurStyle: BlurStyle = .mosaic
     var blurStrength: CGFloat = 12
     var copyClosesOverlay: Bool = true
     var saveClosesOverlay: Bool = true
@@ -42,9 +45,27 @@ struct EditorDefaults: Codable, Equatable, Sendable {
         case defaultColorHex = "default_color"
         case strokeWidth = "stroke_width"
         case fontSize = "font_size"
+        case filled
+        case penStyle = "pen_style"
+        case blurStyle = "blur_style"
         case blurStrength = "blur_strength"
         case copyClosesOverlay = "copy_closes_editor"
         case saveClosesOverlay = "save_closes_editor"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        defaultColorHex = (try? c.decode(String.self, forKey: .defaultColorHex)) ?? "#EF4444"
+        strokeWidth = (try? c.decode(CGFloat.self, forKey: .strokeWidth)) ?? 3
+        fontSize = (try? c.decode(CGFloat.self, forKey: .fontSize)) ?? 16
+        filled = (try? c.decode(Bool.self, forKey: .filled)) ?? false
+        penStyle = (try? c.decode(PenStyle.self, forKey: .penStyle)) ?? .pen
+        blurStyle = (try? c.decode(BlurStyle.self, forKey: .blurStyle)) ?? .mosaic
+        blurStrength = (try? c.decode(CGFloat.self, forKey: .blurStrength)) ?? 12
+        copyClosesOverlay = (try? c.decode(Bool.self, forKey: .copyClosesOverlay)) ?? true
+        saveClosesOverlay = (try? c.decode(Bool.self, forKey: .saveClosesOverlay)) ?? true
     }
 }
 

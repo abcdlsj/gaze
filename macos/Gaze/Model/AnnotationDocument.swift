@@ -34,7 +34,22 @@ final class AnnotationDocument {
         self.colorHex = defaults.defaultColorHex
         self.strokeWidth = defaults.strokeWidth
         self.fontSize = defaults.fontSize
+        self.filled = defaults.filled
+        self.penStyle = defaults.penStyle
+        self.blurStyle = defaults.blurStyle
         self.blurStrength = defaults.blurStrength
+    }
+
+    func persistedEditorDefaults(merging base: EditorDefaults = EditorDefaults()) -> EditorDefaults {
+        var next = base
+        next.defaultColorHex = colorHex
+        next.strokeWidth = strokeWidth
+        next.fontSize = fontSize
+        next.filled = filled
+        next.penStyle = penStyle
+        next.blurStyle = blurStyle
+        next.blurStrength = blurStrength
+        return next
     }
 
     func pushUndoCheckpoint() {

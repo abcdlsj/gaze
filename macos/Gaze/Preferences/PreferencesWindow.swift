@@ -72,7 +72,6 @@ final class PreferencesWindowController {
 enum PrefTab: String, CaseIterable, Identifiable {
     case general = "General"
     case hotkeys = "Shortcuts"
-    case editor = "Annotation"
     case permissions = "Permissions"
     case about = "About"
 
@@ -82,7 +81,6 @@ enum PrefTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .settings
         case .hotkeys: return .keyboard
-        case .editor: return .palette
         case .permissions: return .shieldCheck
         case .about: return .aperture
         }
@@ -90,11 +88,10 @@ enum PrefTab: String, CaseIterable, Identifiable {
 
     var preferredHeight: CGFloat {
         switch self {
-        case .general: return 416
-        case .hotkeys: return 312
-        case .editor: return 406
-        case .permissions: return 296
-        case .about: return 330
+        case .general: return 414
+        case .hotkeys: return 304
+        case .permissions: return 288
+        case .about: return 318
         }
     }
 }
@@ -106,7 +103,6 @@ struct PreferencesRootView: View {
     @State private var selectedTab: PrefTab
     @State private var hasScreenRecording = PermissionsManager.hasScreenRecording
     @State private var hasAccessibility = PermissionsManager.hasAccessibility
-    @State private var previewDarkCanvasOverride: Bool?
     @State private var confirmResetAll = false
 
     private let onPreferredHeightChange: ((CGFloat) -> Void)?
@@ -142,8 +138,6 @@ struct PreferencesRootView: View {
                     generalSection
                 case .hotkeys:
                     hotkeysSection
-                case .editor:
-                    editorSection
                 case .permissions:
                     permissionsSection
                 case .about:
@@ -215,7 +209,7 @@ struct PreferencesRootView: View {
                     .padding(.top, 7)
 
                 // Centered icon-above-label precision toolbar tabs
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     ForEach(PrefTab.allCases) { tab in
                         ToolbarTabButton(
                             tab: tab,
@@ -442,166 +436,6 @@ struct PreferencesRootView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - Annotation Tab
-
-    private var editorSection: some View {
-        VStack(spacing: 12) {
-            // Shottr-inspired Optical Wallpaper Studio Preview
-            AnnotationStudioPreview(
-                colorHex: store.settings.editor.defaultColorHex,
-                strokeWidth: store.settings.editor.strokeWidth,
-                fontSize: store.settings.editor.fontSize,
-                darkCanvas: Binding(
-                    get: { previewDarkCanvasOverride ?? (colorScheme == .dark) },
-                    set: { previewDarkCanvasOverride = $0 }
-                )
-            )
-
-            CraftCard {
-                VStack(spacing: 0) {
-                    // Color Wells
-                    HStack(spacing: 10) {
-                        Text("Color")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        HStack(spacing: 7) {
-                            ForEach(AnnotationColor.palette, id: \.hex) { swatch in
-                                let isSelected = store.settings.editor.defaultColorHex
-                                    .caseInsensitiveCompare(swatch.hex) == .orderedSame
-                                let isWhite = swatch.hex.caseInsensitiveCompare("#FFFFFF") == .orderedSame
-                                Button {
-                                    withAnimation(.easeOut(duration: 0.14)) {
-                                        store.settings.editor.defaultColorHex = swatch.hex
-                                    }
-                                } label: {
-                                    ZStack {
-                                        if isSelected {
-                                            Circle()
-                                                .stroke(
-                                                    isWhite ? GazeTheme.inkPrimary.opacity(0.65) : Color(nsColor: swatch.nsColor),
-                                                    lineWidth: 1.75
-                                                )
-                                                .frame(width: 23, height: 23)
-                                        }
-                                        Circle()
-                                            .fill(Color(nsColor: swatch.nsColor))
-                                            .overlay(
-                                                Circle()
-                                                    .fill(
-                                                        LinearGradient(
-                                                            colors: [Color.white.opacity(0.28), Color.clear],
-                                                            startPoint: .top,
-                                                            endPoint: .center
-                                                        )
-                                                    )
-                                            )
-                                            .overlay(
-                                                Circle()
-                                                    .stroke(Color.black.opacity(isWhite ? 0.22 : 0.18), lineWidth: 0.6)
-                                            )
-                                            .frame(width: 16, height: 16)
-                                    }
-                                    .frame(width: 23, height: 23)
-                                    .contentShape(Circle())
-                                }
-                                .buttonStyle(.plain)
-                                .help(swatch.name)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
-
-                    cardDivider
-
-                    // Stroke Width
-                    HStack(spacing: 10) {
-                        Text("Stroke")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        HStack(spacing: 3) {
-                            ForEach([2.0, 3.0, 5.0, 8.0], id: \.self) { w in
-                                let active = abs(store.settings.editor.strokeWidth - w) < 0.5
-                                Button {
-                                    withAnimation(.easeOut(duration: 0.12)) {
-                                        store.settings.editor.strokeWidth = w
-                                    }
-                                } label: {
-                                    ZStack {
-                                        TactileSegmentPill(active: active)
-                                            .frame(width: 34, height: 24)
-                                        Capsule()
-                                            .fill(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary.opacity(0.7))
-                                            .frame(width: 15, height: min(7.0, max(2.0, w * 0.8)))
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .help("\(Int(w)) px")
-                            }
-                        }
-                        .padding(2.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                .fill(GazeTheme.controlBg)
-                        )
-
-                        Text("\(Int(store.settings.editor.strokeWidth)) px")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(GazeTheme.inkSecondary)
-                            .monospacedDigit()
-                            .frame(width: 38, alignment: .trailing)
-                    }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
-
-                    cardDivider
-
-                    // Font Size
-                    HStack(spacing: 10) {
-                        Text("Text Size")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        HStack(spacing: 3) {
-                            ForEach([(label: "S", size: 13.0), (label: "M", size: 16.0), (label: "L", size: 22.0), (label: "XL", size: 30.0)], id: \.size) { item in
-                                let active = abs(store.settings.editor.fontSize - item.size) < 1.0
-                                Button {
-                                    withAnimation(.easeOut(duration: 0.12)) {
-                                        store.settings.editor.fontSize = item.size
-                                    }
-                                } label: {
-                                    ZStack {
-                                        TactileSegmentPill(active: active)
-                                            .frame(width: 34, height: 24)
-                                        Text(item.label)
-                                            .font(.system(size: 11, weight: active ? .semibold : .medium))
-                                            .foregroundStyle(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(2.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                .fill(GazeTheme.controlBg)
-                        )
-
-                        Text("\(Int(store.settings.editor.fontSize)) pt")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(GazeTheme.inkSecondary)
-                            .monospacedDigit()
-                            .frame(width: 38, alignment: .trailing)
-                    }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
-                }
-            }
-        }
-    }
-
     // MARK: - Permissions Tab
 
     private var permissionsSection: some View {
@@ -774,7 +608,7 @@ struct PreferencesRootView: View {
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(GazeTheme.inkPrimary)
                             Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
-                                .font(.system(size: 10.5, design: .monospaced))
+                                .font(.system(size: 9.5, design: .monospaced))
                                 .foregroundStyle(GazeTheme.inkTertiary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -875,14 +709,14 @@ private struct ToolbarTabButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3.5) {
-                KubaiIconView(name: tab.icon, size: 17.5, strokeWidth: isSelected ? 1.85 : 1.55)
+                KubaiIconView(name: tab.icon, size: 18, strokeWidth: isSelected ? 1.85 : 1.55)
                     .foregroundStyle(isSelected ? GazeTheme.accent : GazeTheme.inkSecondary)
 
                 Text(tab.rawValue)
                     .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
             }
-            .frame(width: 82, height: 46)
+            .frame(width: 90, height: 46)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
@@ -1093,35 +927,6 @@ private struct TactileSwitch: View {
     }
 }
 
-private struct TactileSegmentPill: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let active: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-            .fill(
-                active
-                    ? (colorScheme == .dark ? Color(red: 0.22, green: 0.22, blue: 0.26) : Color.white)
-                    : Color.clear
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .strokeBorder(
-                        active
-                            ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
-                            : Color.clear,
-                        lineWidth: 0.6
-                    )
-            )
-            .shadow(
-                color: active ? Color.black.opacity(colorScheme == .dark ? 0.28 : 0.09) : .clear,
-                radius: 1.5,
-                x: 0,
-                y: 0.7
-            )
-    }
-}
-
 private struct TactileButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let title: String
@@ -1228,217 +1033,6 @@ private struct GazeMiniMark: View {
                 .foregroundStyle(Color.white.opacity(0.95))
         }
         .frame(width: size, height: size)
-    }
-}
-
-// MARK: - Shottr-Style Optical Wallpaper Backdrop Preview
-
-/// Miniature floating screenshot framed over a Shottr-inspired aurora backdrop,
-/// previewing annotation color, stroke weight, and text size live.
-private struct AnnotationStudioPreview: View {
-    let colorHex: String
-    let strokeWidth: CGFloat
-    let fontSize: CGFloat
-    @Binding var darkCanvas: Bool
-
-    private var strokeColor: Color {
-        Color(nsColor: NSColor(hex: colorHex) ?? .systemRed)
-    }
-
-    private var isWhiteInk: Bool {
-        colorHex.caseInsensitiveCompare("#FFFFFF") == .orderedSame
-    }
-
-    var body: some View {
-        ZStack {
-            // Shottr signature optical gradient wallpaper backdrop
-            LinearGradient(
-                colors: darkCanvas
-                    ? [
-                        Color(red: 0.08, green: 0.11, blue: 0.19),
-                        Color(red: 0.12, green: 0.11, blue: 0.22),
-                        Color(red: 0.09, green: 0.10, blue: 0.14)
-                    ]
-                    : [
-                        Color(red: 0.83, green: 0.89, blue: 0.98),
-                        Color(red: 0.90, green: 0.88, blue: 0.97),
-                        Color(red: 0.95, green: 0.90, blue: 0.94)
-                    ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            // Soft radial optical sheen
-            RadialGradient(
-                colors: [
-                    (darkCanvas ? Color(red: 0.32, green: 0.50, blue: 0.96) : Color.white)
-                        .opacity(darkCanvas ? 0.22 : 0.45),
-                    Color.clear
-                ],
-                center: .topLeading,
-                startRadius: 10,
-                endRadius: 240
-            )
-
-            // Floating miniature app window screenshot
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(darkCanvas ? Color(red: 0.12, green: 0.125, blue: 0.15) : Color.white)
-                    .shadow(color: Color.black.opacity(darkCanvas ? 0.48 : 0.16), radius: 12, x: 0, y: 6)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(
-                                darkCanvas ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
-                                lineWidth: 0.75
-                            )
-                    )
-
-                // Subtle mock UI chrome & skeleton inside the miniature screenshot
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 4.5) {
-                        Circle().fill(Color.red.opacity(0.75)).frame(width: 6, height: 6)
-                        Circle().fill(Color.yellow.opacity(0.80)).frame(width: 6, height: 6)
-                        Circle().fill(Color.green.opacity(0.75)).frame(width: 6, height: 6)
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(darkCanvas ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-                            .frame(width: 64, height: 5)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 9)
-                    .frame(height: 20)
-                    .background(
-                        (darkCanvas ? Color.white.opacity(0.03) : Color.black.opacity(0.025))
-                    )
-
-                    Rectangle()
-                        .fill(darkCanvas ? Color.white.opacity(0.07) : Color.black.opacity(0.06))
-                        .frame(height: 0.5)
-
-                    // Subtle skeleton lines behind annotations
-                    HStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            RoundedRectangle(cornerRadius: 2.5)
-                                .fill(darkCanvas ? Color.white.opacity(0.09) : Color.black.opacity(0.07))
-                                .frame(width: 56, height: 6)
-                            RoundedRectangle(cornerRadius: 2.5)
-                                .fill(darkCanvas ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
-                                .frame(width: 72, height: 5)
-                            RoundedRectangle(cornerRadius: 2.5)
-                                .fill(darkCanvas ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
-                                .frame(width: 44, height: 5)
-                        }
-                        .padding(.leading, 8)
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(darkCanvas ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
-                            .frame(width: 104, height: 42)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 14)
-
-                    Spacer()
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                // Live vector annotations overlaid on the floating screenshot
-                HStack(spacing: 20) {
-                    ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .stroke(strokeColor, lineWidth: strokeWidth)
-                            .frame(width: 86, height: 38)
-                        ZStack {
-                            Circle()
-                                .fill(strokeColor)
-                                .frame(width: 17, height: 17)
-                                .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
-                            Text("1")
-                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(isWhiteInk ? Color.black : Color.white)
-                        }
-                        .offset(x: -7, y: -7)
-                    }
-
-                    Canvas { ctx, size in
-                        let start = CGPoint(x: 3, y: size.height * 0.62)
-                        let end = CGPoint(x: size.width - 6, y: size.height * 0.38)
-                        var path = Path()
-                        path.move(to: start)
-                        path.addLine(to: end)
-                        ctx.stroke(path, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
-
-                        let angle = atan2(end.y - start.y, end.x - start.x)
-                        let headLen: CGFloat = max(8.5, strokeWidth * 2.3)
-                        var head = Path()
-                        head.move(to: end)
-                        head.addLine(to: CGPoint(x: end.x - headLen * cos(angle - .pi / 6), y: end.y - headLen * sin(angle - .pi / 6)))
-                        head.move(to: end)
-                        head.addLine(to: CGPoint(x: end.x - headLen * cos(angle + .pi / 6), y: end.y - headLen * sin(angle + .pi / 6)))
-                        ctx.stroke(head, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
-                    }
-                    .frame(width: 62, height: 34)
-
-                    Text("Gaze")
-                        .font(.system(size: min(24, fontSize), weight: .semibold))
-                        .foregroundStyle(strokeColor)
-                        .frame(width: 90, alignment: .center)
-                        .shadow(
-                            color: isWhiteInk && !darkCanvas ? Color.black.opacity(0.38) : .clear,
-                            radius: 2,
-                            x: 0,
-                            y: 1
-                        )
-                }
-                .padding(.top, 16)
-                .padding(.horizontal, 16)
-            }
-            .frame(width: 344, height: 92)
-
-            // Frosted Backdrop Light/Dark Toggle Pill
-            VStack {
-                HStack {
-                    Spacer()
-                    Button {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            darkCanvas.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(darkCanvas ? Color.white.opacity(0.88) : Color(red: 0.16, green: 0.18, blue: 0.24))
-                                .frame(width: 5.5, height: 5.5)
-                            Text(darkCanvas ? "Dark" : "Light")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(darkCanvas ? Color.white.opacity(0.88) : Color(red: 0.18, green: 0.20, blue: 0.26))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule()
-                                .fill(darkCanvas ? Color.black.opacity(0.36) : Color.white.opacity(0.72))
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(darkCanvas ? Color.white.opacity(0.16) : Color.black.opacity(0.08), lineWidth: 0.5)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Switch preview backdrop between Light and Dark")
-                }
-                .padding(8)
-                Spacer()
-            }
-        }
-        .frame(height: 124)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    darkCanvas ? Color.white.opacity(0.14) : Color.black.opacity(0.09),
-                    lineWidth: 0.75
-                )
-        )
-        .shadow(color: Color.black.opacity(darkCanvas ? 0.26 : 0.05), radius: 4, x: 0, y: 1.5)
     }
 }
 

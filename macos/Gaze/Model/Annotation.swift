@@ -60,7 +60,7 @@ enum AnnotationTool: String, CaseIterable, Sendable {
     }
 }
 
-enum BlurStyle: String, CaseIterable, Sendable {
+enum BlurStyle: String, CaseIterable, Codable, Sendable {
     case mosaic
     case gaussian
     case blackout
@@ -74,7 +74,7 @@ enum BlurStyle: String, CaseIterable, Sendable {
     }
 }
 
-enum PenStyle: String, CaseIterable, Sendable {
+enum PenStyle: String, CaseIterable, Codable, Sendable {
     case pen
     case highlighter
 
