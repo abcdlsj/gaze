@@ -43,7 +43,7 @@ final class KubaiToolbarButton: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways],
+            options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways],
             owner: self,
             userInfo: nil
         )
@@ -51,8 +51,15 @@ final class KubaiToolbarButton: NSView {
         trackingArea = area
     }
 
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(false)
+        NSCursor.arrow.set()
+    }
+
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
+        NSCursor.setHiddenUntilMouseMoves(false)
+        NSCursor.arrow.set()
         needsDisplay = true
     }
 
@@ -147,6 +154,7 @@ final class InplaceToolbarView: NSVisualEffectView {
     var onSelectTool: ((AnnotationTool) -> Void)?
     var onUndo: (() -> Void)?
     var onRedo: (() -> Void)?
+    var onOCR: (() -> Void)?
     var onPin: (() -> Void)?
     var onSave: (() -> Void)?
     var onCopy: (() -> Void)?
@@ -243,7 +251,10 @@ final class InplaceToolbarView: NSVisualEffectView {
 
         addDivider()
 
-        // Actions: Pin, Save, Cancel, Copy (clean accent checkmark without solid fill)
+        // Actions: OCR, Pin, Save, Cancel, Copy (clean accent checkmark without solid fill)
+        let ocrBtn = KubaiToolbarButton(icon: .scan, tooltip: "Recognize Text / OCR (⌘O)") { [weak self] in
+            self?.onOCR?()
+        }
         let pinBtn = KubaiToolbarButton(icon: .pin, tooltip: "Pin to Screen (⌘P)") { [weak self] in
             self?.onPin?()
         }
@@ -265,6 +276,7 @@ final class InplaceToolbarView: NSVisualEffectView {
             self?.onCopy?()
         }
 
+        addButton(ocrBtn)
         addButton(pinBtn)
         addButton(saveBtn)
         addButton(cancelBtn)

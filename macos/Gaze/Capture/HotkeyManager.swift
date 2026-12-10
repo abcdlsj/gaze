@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import Foundation
 
@@ -6,6 +7,8 @@ enum HotkeyAction: UInt32, CaseIterable, Sendable {
     case captureFullscreen = 2
     case captureWindow = 3
     case openClipboard = 4
+    case captureScrolling = 5
+    case captureOCR = 6
 }
 
 /// Global hotkey manager backed by Carbon `RegisterEventHotKey`.
@@ -47,6 +50,8 @@ final class HotkeyManager {
         register(config.captureArea, action: .captureArea)
         register(config.captureFullscreen, action: .captureFullscreen)
         register(config.captureWindow, action: .captureWindow)
+        register(config.captureScrolling, action: .captureScrolling)
+        register(config.captureOCR, action: .captureOCR)
         register(config.openClipboard, action: .openClipboard)
     }
 
@@ -198,4 +203,51 @@ final class HotkeyManager {
         "f10": UInt32(kVK_F10), "f11": UInt32(kVK_F11), "f12": UInt32(kVK_F12),
         "space": UInt32(kVK_Space), "escape": UInt32(kVK_Escape), "esc": UInt32(kVK_Escape),
     ]
+
+    /// Converts a shortcut string (e.g. `"Shift+F1"`, `"Command+Shift+V"`) into AppKit `NSMenuItem` key equivalent & modifier mask.
+    nonisolated static func menuKeyEquivalent(for shortcut: String) -> (key: String, modifiers: NSEvent.ModifierFlags)? {
+        let trimmed = shortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let parts = trimmed.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard let keyToken = parts.last else { return nil }
+
+        var modifiers: NSEvent.ModifierFlags = []
+        for mod in parts.dropLast() {
+            switch mod {
+            case "cmd", "command", "commandorcontrol", "meta", "super":
+                modifiers.insert(.command)
+            case "shift":
+                modifiers.insert(.shift)
+            case "alt", "option", "opt":
+                modifiers.insert(.option)
+            case "ctrl", "control":
+                modifiers.insert(.control)
+            default:
+                break
+            }
+        }
+
+        let key: String
+        switch keyToken {
+        case "f1": key = String(UnicodeScalar(NSF1FunctionKey)!)
+        case "f2": key = String(UnicodeScalar(NSF2FunctionKey)!)
+        case "f3": key = String(UnicodeScalar(NSF3FunctionKey)!)
+        case "f4": key = String(UnicodeScalar(NSF4FunctionKey)!)
+        case "f5": key = String(UnicodeScalar(NSF5FunctionKey)!)
+        case "f6": key = String(UnicodeScalar(NSF6FunctionKey)!)
+        case "f7": key = String(UnicodeScalar(NSF7FunctionKey)!)
+        case "f8": key = String(UnicodeScalar(NSF8FunctionKey)!)
+        case "f9": key = String(UnicodeScalar(NSF9FunctionKey)!)
+        case "f10": key = String(UnicodeScalar(NSF10FunctionKey)!)
+        case "f11": key = String(UnicodeScalar(NSF11FunctionKey)!)
+        case "f12": key = String(UnicodeScalar(NSF12FunctionKey)!)
+        case "space": key = " "
+        default:
+            guard keyToken.count == 1 else { return nil }
+            key = keyToken
+        }
+
+        return (key, modifiers)
+    }
 }

@@ -110,6 +110,41 @@ enum CaptureEngine {
         )
     }
 
+    /// Captures a specific display-local (Y-down point coordinates) region on `displayID`.
+    static func captureRegion(
+        displayID: CGDirectDisplayID,
+        screenFrame: CGRect,
+        backingScale: CGFloat,
+        localRect: CGRect,
+        excludingOwnPID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let scDisplay = content.displays.first(where: { $0.displayID == displayID })
+            ?? content.displays.first
+        else {
+            throw CaptureError.displayNotFound
+        }
+
+        let excludedApps = content.applications.filter { $0.processID == excludingOwnPID }
+        let filter = SCContentFilter(display: scDisplay, excludingApplications: excludedApps, exceptingWindows: [])
+
+        let clamped = localRect.intersection(CGRect(origin: .zero, size: screenFrame.size))
+        guard clamped.width >= 8, clamped.height >= 8 else {
+            throw CaptureError.captureFailed("Selected region is too small.")
+        }
+
+        let config = SCStreamConfiguration()
+        config.sourceRect = clamped
+        config.width = max(1, Int(round(clamped.width * backingScale)))
+        config.height = max(1, Int(round(clamped.height * backingScale)))
+        config.showsCursor = false
+        config.scalesToFit = false
+        config.captureResolution = .best
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
     // MARK: - Window Detection (Strict Front-to-Back Z-Order)
 
     struct RawWindowEntry: Sendable {

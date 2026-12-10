@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ServiceManagement
 import UniformTypeIdentifiers
 
 @MainActor
@@ -10,15 +11,26 @@ final class AppController {
     private lazy var preferencesController = PreferencesWindowController(store: settingsStore)
 
     private var activeOverlay: OverlayPanel?
+    private var activeSnapshot: DisplaySnapshot?
+    private var activeScrollingController: ScrollingCaptureController?
+    private var timedCaptureTask: Task<Void, Never>?
     private var pinnedPanels: [PinPanel] = []
     private var isCapturing = false
     private var lastAppliedHotkeys: HotkeyConfig?
+    private var lastAppliedLaunchAtLogin: Bool?
 
     func start() {
+        statusBar.setScreenshotsFolderProvider { [weak self] in
+            self?.settingsStore.settings.screenshotsFolder ?? AppSettings.defaultScreenshotsFolder
+        }
         statusBar.onCaptureArea = { [weak self] in self?.startAreaCapture() }
         statusBar.onCaptureFullscreen = { [weak self] in self?.startFullscreenCapture() }
+        statusBar.onCaptureScrolling = { [weak self] in self?.startScrollingCapture() }
+        statusBar.onCaptureOCR = { [weak self] in self?.startOCRCapture() }
+        statusBar.onTimedCapture = { [weak self] seconds in self?.startTimedCapture(seconds: seconds) }
         statusBar.onPinClipboard = { [weak self] in self?.pinClipboardImage() }
         statusBar.onOpenFolder = { [weak self] in self?.openScreenshotsFolder() }
+        statusBar.onOpenRecentFile = { url in NSWorkspace.shared.open(url) }
         statusBar.onOpenPreferences = { [weak self] in self?.preferencesController.show() }
         statusBar.onQuit = { NSApp.terminate(nil) }
 
@@ -30,11 +42,19 @@ final class AppController {
                 self?.startFullscreenCapture()
             case .captureWindow:
                 self?.startAreaCapture()
+            case .captureScrolling:
+                self?.startScrollingCapture()
+            case .captureOCR:
+                self?.startOCRCapture()
             case .openClipboard:
                 self?.pinClipboardImage()
             }
         }
         hotkeyManager.onEscapePressed = { [weak self] in
+            if let scrolling = self?.activeScrollingController {
+                scrolling.stop(discard: false)
+                return
+            }
             self?.activeOverlay?.handleEscapeKey()
         }
 
@@ -45,9 +65,14 @@ final class AppController {
                 self.hotkeyManager.apply(config: newSettings.hotkeys)
                 self.statusBar.rebuildMenu(hotkeys: newSettings.hotkeys)
             }
+            if self.lastAppliedLaunchAtLogin != newSettings.launchAtLogin {
+                self.lastAppliedLaunchAtLogin = newSettings.launchAtLogin
+                Self.syncLaunchAtLogin(newSettings.launchAtLogin)
+            }
         }
 
         lastAppliedHotkeys = settingsStore.settings.hotkeys
+        lastAppliedLaunchAtLogin = settingsStore.settings.launchAtLogin
         hotkeyManager.apply(config: settingsStore.settings.hotkeys)
         statusBar.rebuildMenu(hotkeys: settingsStore.settings.hotkeys)
 
@@ -65,8 +90,12 @@ final class AppController {
         }
     }
 
-    func startAreaCapture(demoSelection: Bool = false) {
+    func startAreaCapture(demoSelection: Bool = false, mode: OverlayMode = .annotate) {
         guard !isCapturing else { return }
+        if let scrolling = activeScrollingController {
+            scrolling.stop(discard: true)
+            return
+        }
         if activeOverlay != nil {
             dismissActiveOverlay()
             return
@@ -93,10 +122,42 @@ final class AppController {
                     )
                     : nil
 
-                self.presentOverlay(snapshot: snapshot, initialSelection: initialRect)
+                self.presentOverlay(snapshot: snapshot, mode: mode, initialSelection: initialRect)
             } catch {
                 self.showErrorAlert(error.localizedDescription)
             }
+        }
+    }
+
+    func startScrollingCapture() {
+        startAreaCapture(mode: .scrolling)
+    }
+
+    func startOCRCapture() {
+        startAreaCapture(mode: .ocr)
+    }
+
+    func startTimedCapture(seconds: Int) {
+        timedCaptureTask?.cancel()
+        let clamped = max(1, min(30, seconds))
+        timedCaptureTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for remaining in stride(from: clamped, through: 1, by: -1) {
+                guard !Task.isCancelled else {
+                    CaptureHUDToast.shared.hide()
+                    return
+                }
+                CaptureHUDToast.shared.showPersistent(
+                    message: "Capturing in \(remaining)…",
+                    icon: .camera
+                )
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            CaptureHUDToast.shared.hide()
+            guard !Task.isCancelled else { return }
+            // Brief settle so HUD is completely off-screen before snapshot
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            self.startAreaCapture()
         }
     }
 
@@ -118,17 +179,23 @@ final class AppController {
             do {
                 let snapshot = try await CaptureEngine.captureActiveDisplay()
                 let fullRect = CGRect(origin: .zero, size: snapshot.screenFrame.size)
-                self.presentOverlay(snapshot: snapshot, initialSelection: fullRect)
+                self.presentOverlay(snapshot: snapshot, mode: .annotate, initialSelection: fullRect)
             } catch {
                 self.showErrorAlert(error.localizedDescription)
             }
         }
     }
 
-    private func presentOverlay(snapshot: DisplaySnapshot, initialSelection: CGRect?) {
+    private func presentOverlay(
+        snapshot: DisplaySnapshot,
+        mode: OverlayMode,
+        initialSelection: CGRect?
+    ) {
+        activeSnapshot = snapshot
         let panel = OverlayPanel(
             snapshot: snapshot,
             settings: settingsStore.settings,
+            mode: mode,
             initialSelection: initialSelection
         ) { [weak self] action in
             self?.handleOverlayAction(action)
@@ -155,7 +222,9 @@ final class AppController {
     }
 
     private func handleOverlayAction(_ action: OverlayAction) {
+        let snapshot = activeSnapshot
         dismissActiveOverlay()
+        activeSnapshot = nil
 
         switch action {
         case .cancel:
@@ -163,16 +232,106 @@ final class AppController {
         case .copy(let image, let pointSize):
             copyImageToPasteboard(image, pointSize: pointSize)
             playFeedbackSound()
+            CaptureHUDToast.shared.show(message: "Copied to Clipboard", icon: .copy)
         case .save(let image, let pointSize):
-            saveImageToFolder(image)
+            let filename = saveImageToFolder(image)
             if settingsStore.settings.copyAfterSave {
                 copyImageToPasteboard(image, pointSize: pointSize)
             }
             playFeedbackSound()
+            CaptureHUDToast.shared.show(message: "Saved \(filename)", icon: .save)
         case .pin(let image, let screenRect):
             spawnPinPanel(image: image, screenRect: screenRect)
             playFeedbackSound()
+        case .ocr(let image):
+            runOCRAndCopy(image)
+        case .scrollingRegion(let regionLocal):
+            guard let snapshot else { return }
+            beginScrollingSession(snapshot: snapshot, regionLocal: regionLocal)
+        case .copiedColor(let hex):
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(hex, forType: .string)
+            playFeedbackSound()
+            CaptureHUDToast.shared.show(message: "Copied \(hex)", icon: .palette)
         }
+    }
+
+    private func runOCRAndCopy(_ image: CGImage) {
+        CaptureHUDToast.shared.showPersistent(message: "Recognizing text…", icon: .scan)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let text = try await OCREngine.recognizeText(in: image)
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(text, forType: .string)
+                self.playFeedbackSound()
+                let preview = text.count > 28 ? "\(text.count) chars copied (OCR)" : "Copied: \(text)"
+                CaptureHUDToast.shared.show(message: preview, icon: .scan, duration: 2.0)
+            } catch {
+                CaptureHUDToast.shared.show(
+                    message: error.localizedDescription,
+                    icon: .shieldAlert,
+                    duration: 2.2
+                )
+            }
+        }
+    }
+
+    private func beginScrollingSession(snapshot: DisplaySnapshot, regionLocal: CGRect) {
+        let controller = ScrollingCaptureController(
+            displayID: snapshot.displayID,
+            screenFrame: snapshot.screenFrame,
+            backingScale: snapshot.backingScale,
+            regionLocal: regionLocal,
+            maxHeightPixels: settingsStore.settings.scrollingMaxHeight,
+            speed: settingsStore.settings.scrollingSpeed
+        ) { [weak self] stitched in
+            guard let self else { return }
+            self.activeScrollingController = nil
+            self.hotkeyManager.setEscapeInterceptEnabled(false)
+            guard let image = stitched else { return }
+
+            let scale = snapshot.backingScale
+            let pointSize = NSSize(
+                width: round(CGFloat(image.width) / scale),
+                height: round(CGFloat(image.height) / scale)
+            )
+            self.copyImageToPasteboard(image, pointSize: pointSize)
+            self.playFeedbackSound()
+
+            // Also open a floating Pin preview sized nicely within the visible screen
+            let screen = NSScreen.screens.first(where: { $0.frame == snapshot.screenFrame })
+                ?? NSScreen.main
+                ?? NSScreen.screens.first
+            let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            var w = pointSize.width
+            var h = pointSize.height
+            let maxW = visible.width * 0.65
+            let maxH = visible.height * 0.78
+            if w > maxW || h > maxH {
+                let ratio = min(maxW / w, maxH / h)
+                w *= ratio
+                h *= ratio
+            }
+            let pinRect = CGRect(
+                x: round(visible.midX - w * 0.5),
+                y: round(visible.midY - h * 0.5),
+                width: round(max(120, w)),
+                height: round(max(120, h))
+            )
+            self.spawnPinPanel(image: image, screenRect: pinRect)
+            CaptureHUDToast.shared.show(
+                message: "Scrolling capture copied (\(image.width)×\(image.height))",
+                icon: .scroll,
+                duration: 2.2
+            )
+        }
+
+        activeScrollingController = controller
+        hotkeyManager.setEscapeInterceptEnabled(true)
+        controller.start()
     }
 
     func pinClipboardImage() {
@@ -210,10 +369,13 @@ final class AppController {
         pin.onCopy = { [weak self] img, size in
             self?.copyImageToPasteboard(img, pointSize: size)
             self?.playFeedbackSound()
+            CaptureHUDToast.shared.show(message: "Copied to Clipboard", icon: .copy)
         }
         pin.onSave = { [weak self] img, _ in
-            self?.saveImageToFolder(img)
-            self?.playFeedbackSound()
+            guard let self else { return }
+            let name = self.saveImageToFolder(img)
+            self.playFeedbackSound()
+            CaptureHUDToast.shared.show(message: "Saved \(name)", icon: .save)
         }
         pin.onClosed = { [weak self] closed in
             self?.pinnedPanels.removeAll { $0 === closed }
@@ -240,17 +402,20 @@ final class AppController {
         pb.writeObjects([item])
     }
 
-    private func saveImageToFolder(_ image: CGImage) {
+    @discardableResult
+    private func saveImageToFolder(_ image: CGImage) -> String {
         let dir = settingsStore.ensureScreenshotsDirectory()
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         let stamp = formatter.string(from: Date())
-        let url = dir.appendingPathComponent("Gaze-\(stamp).png")
+        let filename = "Gaze-\(stamp).png"
+        let url = dir.appendingPathComponent(filename)
 
         let rep = NSBitmapImageRep(cgImage: image)
         if let pngData = rep.representation(using: .png, properties: [:]) {
             try? pngData.write(to: url, options: .atomic)
         }
+        return filename
     }
 
     private func openScreenshotsFolder() {
@@ -261,6 +426,23 @@ final class AppController {
     private func playFeedbackSound() {
         guard settingsStore.settings.playSound else { return }
         NSSound(named: NSSound.Name("Pop"))?.play()
+    }
+
+    private static func syncLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enabled {
+                if service.status != .enabled {
+                    try service.register()
+                }
+            } else {
+                if service.status == .enabled {
+                    try service.unregister()
+                }
+            }
+        } catch {
+            // Silently ignore when running from unsigned dev/test bundles
+        }
     }
 
     private func showPermissionAlert() {

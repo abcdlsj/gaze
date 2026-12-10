@@ -10,7 +10,12 @@ final class SettingsStoreTests: XCTestCase {
 
         let store = SettingsStore(fileURL: tmp)
         store.settings.resizeRetina1x = true
+        store.settings.showMagnifier = false
+        store.settings.launchAtLogin = true
+        store.settings.scrollingMaxHeight = 20_000
+        store.settings.scrollingSpeed = 0.85
         store.settings.hotkeys.captureArea = "Command+Shift+4"
+        store.settings.hotkeys.captureOCR = "Command+Shift+O"
         store.settings.editor.defaultColorHex = "#007AFF"
         store.settings.editor.strokeWidth = 5
         store.settings.editor.fontSize = 22
@@ -21,7 +26,12 @@ final class SettingsStoreTests: XCTestCase {
 
         let reloaded = SettingsStore(fileURL: tmp)
         XCTAssertTrue(reloaded.settings.resizeRetina1x)
+        XCTAssertFalse(reloaded.settings.showMagnifier)
+        XCTAssertTrue(reloaded.settings.launchAtLogin)
+        XCTAssertEqual(reloaded.settings.scrollingMaxHeight, 20_000)
+        XCTAssertEqual(reloaded.settings.scrollingSpeed, 0.85, accuracy: 0.001)
         XCTAssertEqual(reloaded.settings.hotkeys.captureArea, "Command+Shift+4")
+        XCTAssertEqual(reloaded.settings.hotkeys.captureOCR, "Command+Shift+O")
         XCTAssertEqual(reloaded.settings.editor.defaultColorHex, "#007AFF")
         XCTAssertEqual(reloaded.settings.editor.strokeWidth, 5)
         XCTAssertEqual(reloaded.settings.editor.fontSize, 22)

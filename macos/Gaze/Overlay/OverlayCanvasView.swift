@@ -6,6 +6,7 @@ import CoreGraphics
 final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private let snapshot: DisplaySnapshot
     private let settings: AppSettings
+    private let mode: OverlayMode
     private let document: AnnotationDocument
     private let onComplete: (OverlayAction) -> Void
 
@@ -16,6 +17,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private var selectionRect: CGRect?
     private var hoveredWindow: DetectedWindow?
     private var windowSnapEnabled = true
+    private var lastMousePoint: CGPoint?
     private var cachedCroppedBase: CGImage?
     private var cachedCropRect: CGRect = .zero
 
@@ -48,11 +50,13 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     init(
         snapshot: DisplaySnapshot,
         settings: AppSettings,
+        mode: OverlayMode = .annotate,
         initialSelection: CGRect? = nil,
         onComplete: @escaping (OverlayAction) -> Void
     ) {
         self.snapshot = snapshot
         self.settings = settings
+        self.mode = mode
         self.document = AnnotationDocument(defaults: settings.editor)
         self.onComplete = onComplete
         self.selectionRect = initialSelection
@@ -107,6 +111,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             }
         }
 
+        toolbarView.onOCR = { [weak self] in self?.performOCR() }
         toolbarView.onPin = { [weak self] in self?.performPin() }
         toolbarView.onSave = { [weak self] in self?.performSave() }
         toolbarView.onCopy = { [weak self] in self?.performCopy() }
@@ -175,7 +180,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -183,11 +188,29 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         trackingArea = area
     }
 
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(false)
+        let pt = convert(event.locationInWindow, from: nil)
+        updateCursor(for: pt)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(false)
+        let pt = convert(event.locationInWindow, from: nil)
+        lastMousePoint = pt
+        updateCursor(for: pt)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, selectionRect == nil, windowSnapEnabled else { return }
+        guard window != nil else { return }
         let pt = currentMousePoint()
-        hoveredWindow = snapshot.windows.first(where: { $0.localRect.contains(pt) })
+        lastMousePoint = pt
+        if selectionRect == nil && windowSnapEnabled {
+            hoveredWindow = snapshot.windows.first(where: { $0.localRect.contains(pt) })
+        }
+        NSCursor.setHiddenUntilMouseMoves(false)
+        updateCursor(for: pt)
         needsDisplay = true
     }
 
@@ -246,6 +269,28 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             drawSelectionChrome(sel, in: ctx)
         } else if let hovered = hoveredWindow {
             drawHoveredWindowHighlight(hovered, in: ctx)
+        }
+
+        // 5. Mode hint banner for OCR / Scrolling selection
+        if mode != .annotate && selectionRect == nil {
+            drawModeBanner(in: ctx)
+        }
+
+        // 6. Floating pixel magnifier & color picker loupe during selection
+        if settings.showMagnifier, let mousePt = lastMousePoint {
+            let showLoupe: Bool
+            if selectionRect == nil {
+                showLoupe = true
+            } else if case .creatingSelection = dragMode {
+                showLoupe = true
+            } else if case .resizingSelection = dragMode {
+                showLoupe = true
+            } else {
+                showLoupe = false
+            }
+            if showLoupe {
+                drawMagnifierLoupe(at: mousePt, in: ctx)
+            }
         }
     }
 
@@ -410,17 +455,25 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     // MARK: - Mouse Handling
 
     override func mouseMoved(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(false)
         let pt = convert(event.locationInWindow, from: nil)
+        lastMousePoint = pt
         if selectionRect == nil && windowSnapEnabled {
             hoveredWindow = snapshot.windows.first(where: { $0.localRect.contains(pt) })
+            needsDisplay = true
+        } else if settings.showMagnifier && selectionRect == nil {
             needsDisplay = true
         }
         updateCursor(for: pt)
     }
 
     override func mouseDown(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(false)
         let pt = convert(event.locationInWindow, from: nil)
-        window?.makeKey()
+        lastMousePoint = pt
+        if window?.isKeyWindow == false {
+            window?.makeKey()
+        }
 
         // Ignore clicks on floating bars (handled by subviews)
         if !toolbarView.isHidden && toolbarView.frame.contains(pt) { return }
@@ -509,6 +562,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseDragged(with event: NSEvent) {
         let pt = clampedToBounds(convert(event.locationInWindow, from: nil))
+        lastMousePoint = pt
 
         switch dragMode {
         case .none:
@@ -575,7 +629,9 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(false)
         let pt = convert(event.locationInWindow, from: nil)
+        lastMousePoint = pt
 
         switch dragMode {
         case .creatingSelection(let anchor):
@@ -588,7 +644,20 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
                 selectionRect = nil
             }
             dragMode = .none
+
+            // Immediate completion modes (OCR / Scrolling Capture)
+            if let sel = selectionRect {
+                if mode == .ocr {
+                    performOCR()
+                    return
+                } else if mode == .scrolling {
+                    onComplete(.scrollingRegion(sel))
+                    return
+                }
+            }
+
             updateFloatingBars()
+            updateCursor(for: pt)
             needsDisplay = true
 
         case .drawingAnnotation(let ann):
@@ -606,15 +675,17 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             }
             dragMode = .none
             updateFloatingBars()
+            updateCursor(for: pt)
             needsDisplay = true
 
         case .movingSelection, .resizingSelection, .movingAnnotation:
             dragMode = .none
             updateFloatingBars()
+            updateCursor(for: pt)
             needsDisplay = true
 
         case .none:
-            break
+            updateCursor(for: pt)
         }
     }
 
@@ -746,6 +817,14 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             return
         }
 
+        // Press C while selecting to copy hovered pixel HEX color
+        if flags.isEmpty, selectionRect == nil, key == "c", let mousePt = lastMousePoint {
+            if let hex = samplePixelHex(at: mousePt) {
+                onComplete(.copiedColor(hex))
+                return
+            }
+        }
+
         if flags.contains(.command) {
             switch key {
             case "z":
@@ -763,6 +842,9 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
                 return
             case "p":
                 if selectionRect != nil { performPin() }
+                return
+            case "o":
+                if selectionRect != nil { performOCR() }
                 return
             default:
                 break
@@ -821,6 +903,190 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             height: sel.height
         )
         onComplete(.pin(image, screenRect))
+    }
+
+    private func performOCR() {
+        guard let (image, _, _) = renderExport() else { return }
+        onComplete(.ocr(image))
+    }
+
+    // MARK: - Mode Banner & Floating Pixel Magnifier
+
+    private func drawModeBanner(in ctx: CGContext) {
+        let title = mode == .ocr
+            ? "Drag or click a window to recognize text (OCR) · Esc to cancel"
+            : "Drag or click a window to start scrolling capture · Esc to cancel"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
+            .foregroundColor: GazeTheme.hudPillTextNS,
+        ]
+        let sz = (title as NSString).size(withAttributes: attrs)
+        let pill = CGRect(
+            x: round((bounds.width - sz.width - 26) * 0.5),
+            y: 36,
+            width: round(sz.width + 26),
+            height: 30
+        )
+        ctx.saveGState()
+        let path = CGPath(roundedRect: pill, cornerWidth: 15, cornerHeight: 15, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(GazeTheme.hudPillBgNS.cgColor)
+        ctx.fillPath()
+        ctx.addPath(CGPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 14.5, cornerHeight: 14.5, transform: nil))
+        ctx.setStrokeColor(GazeTheme.hudPillBorderNS.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+        (title as NSString).draw(at: CGPoint(x: pill.minX + 13, y: pill.minY + (pill.height - sz.height) * 0.5), withAttributes: attrs)
+        ctx.restoreGState()
+    }
+
+    private func drawMagnifierLoupe(at pt: CGPoint, in ctx: CGContext) {
+        let gridCount = 11 // 11×11 logical/pixel samples
+        let cellSize: CGFloat = 10
+        let previewSize = CGFloat(gridCount) * cellSize // 110×110
+        let footerH: CGFloat = 38
+        let loupeW = previewSize
+        let loupeH = previewSize + footerH
+        let offset: CGFloat = 22
+
+        var originX = pt.x + offset
+        var originY = pt.y + offset
+        if originX + loupeW + 12 > bounds.width {
+            originX = pt.x - loupeW - offset
+        }
+        if originY + loupeH + 12 > bounds.height {
+            originY = pt.y - loupeH - offset
+        }
+        let loupeRect = CGRect(x: round(originX), y: round(originY), width: loupeW, height: loupeH)
+        let previewRect = CGRect(x: loupeRect.minX, y: loupeRect.minY, width: previewSize, height: previewSize)
+
+        let scale = snapshot.backingScale
+        let pxX = Int(round(pt.x * scale))
+        let pxY = Int(round(pt.y * scale))
+        let half = gridCount / 2
+        let cropRect = CGRect(
+            x: max(0, min(snapshot.image.width - gridCount, pxX - half)),
+            y: max(0, min(snapshot.image.height - gridCount, pxY - half)),
+            width: gridCount,
+            height: gridCount
+        )
+
+        ctx.saveGState()
+        let outerPath = CGPath(roundedRect: loupeRect, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        ctx.setShadow(offset: CGSize(width: 0, height: 4), blur: 14, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+        ctx.addPath(outerPath)
+        ctx.setFillColor(GazeTheme.hudPillBgNS.cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.addPath(outerPath)
+        ctx.clip()
+
+        // Pixel-sharp zoomed crop
+        if let patch = snapshot.image.cropping(to: cropRect) {
+            ctx.saveGState()
+            ctx.interpolationQuality = .none
+            ctx.translateBy(x: previewRect.minX, y: previewRect.maxY)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.draw(patch, in: CGRect(origin: .zero, size: previewRect.size))
+            ctx.restoreGState()
+        }
+
+        // Subtle pixel grid
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.14).cgColor)
+        ctx.setLineWidth(0.5)
+        for i in 1..<gridCount {
+            let x = previewRect.minX + CGFloat(i) * cellSize
+            let y = previewRect.minY + CGFloat(i) * cellSize
+            ctx.move(to: CGPoint(x: x, y: previewRect.minY))
+            ctx.addLine(to: CGPoint(x: x, y: previewRect.maxY))
+            ctx.move(to: CGPoint(x: previewRect.minX, y: y))
+            ctx.addLine(to: CGPoint(x: previewRect.maxX, y: y))
+        }
+        ctx.strokePath()
+
+        // Center pixel highlight box
+        let centerBox = CGRect(
+            x: previewRect.minX + CGFloat(half) * cellSize,
+            y: previewRect.minY + CGFloat(half) * cellSize,
+            width: cellSize,
+            height: cellSize
+        )
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.7).cgColor)
+        ctx.setLineWidth(2.0)
+        ctx.stroke(centerBox)
+        ctx.setStrokeColor(GazeTheme.accentNS.cgColor)
+        ctx.setLineWidth(1.25)
+        ctx.stroke(centerBox)
+
+        // Footer separator & info (coords + HEX color)
+        let footerRect = CGRect(x: loupeRect.minX, y: previewRect.maxY, width: loupeW, height: footerH)
+        ctx.setFillColor(GazeTheme.hudPillBgNS.cgColor)
+        ctx.fill(footerRect)
+
+        let hex = samplePixelHex(at: pt) ?? "#000000"
+        let sampleColor = NSColor(hex: hex) ?? .black
+
+        let coordText = "\(pxX), \(pxY)"
+        let coordAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
+            .foregroundColor: GazeTheme.hudPillSubtextNS,
+        ]
+        (coordText as NSString).draw(at: CGPoint(x: footerRect.minX + 8, y: footerRect.minY + 4), withAttributes: coordAttrs)
+
+        let swatchRect = CGRect(x: footerRect.minX + 8, y: footerRect.minY + 20, width: 10, height: 10)
+        ctx.setFillColor(sampleColor.cgColor)
+        ctx.fillEllipse(in: swatchRect)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.55).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokeEllipse(in: swatchRect)
+
+        let hexAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: GazeTheme.hudPillTextNS,
+        ]
+        (hex as NSString).draw(at: CGPoint(x: swatchRect.maxX + 6, y: footerRect.minY + 18.5), withAttributes: hexAttrs)
+
+        let hintAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9, weight: .medium),
+            .foregroundColor: GazeTheme.hudPillSubtextNS,
+        ]
+        ("C" as NSString).draw(at: CGPoint(x: footerRect.maxX - 15, y: footerRect.minY + 19), withAttributes: hintAttrs)
+
+        ctx.restoreGState()
+
+        // Crisp outer rim
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: loupeRect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 9.5, cornerHeight: 9.5, transform: nil))
+        ctx.setStrokeColor(GazeTheme.hudPillBorderNS.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func samplePixelHex(at pt: CGPoint) -> String? {
+        let scale = snapshot.backingScale
+        let pxX = max(0, min(snapshot.image.width - 1, Int(round(pt.x * scale))))
+        let pxY = max(0, min(snapshot.image.height - 1, Int(round(pt.y * scale))))
+        guard let onePx = snapshot.image.cropping(to: CGRect(x: pxX, y: pxY, width: 1, height: 1)) else {
+            return nil
+        }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        ctx.draw(onePx, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return String(format: "#%02X%02X%02X", rgba[0], rgba[1], rgba[2])
     }
 
     // MARK: - Layout & Helpers
@@ -945,6 +1211,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func updateCursor(for pt: CGPoint) {
+        NSCursor.setHiddenUntilMouseMoves(false)
         if !toolbarView.isHidden && toolbarView.frame.contains(pt) {
             NSCursor.arrow.set()
             return

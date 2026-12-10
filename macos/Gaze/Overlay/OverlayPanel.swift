@@ -14,6 +14,7 @@ final class OverlayPanel: NSPanel {
     init(
         snapshot: DisplaySnapshot,
         settings: AppSettings,
+        mode: OverlayMode = .annotate,
         initialSelection: CGRect? = nil,
         onComplete: @escaping (OverlayAction) -> Void
     ) {
@@ -23,6 +24,7 @@ final class OverlayPanel: NSPanel {
         self.canvasView = OverlayCanvasView(
             snapshot: snapshot,
             settings: settings,
+            mode: mode,
             initialSelection: initialSelection,
             onComplete: { action in
                 completeBridge?(action)
@@ -84,12 +86,14 @@ final class OverlayPanel: NSPanel {
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
         makeFirstResponder(canvasView)
+        NSCursor.setHiddenUntilMouseMoves(false)
         NSCursor.crosshair.set()
         installMonitors()
     }
 
     func dismiss() {
         removeMonitors()
+        NSCursor.setHiddenUntilMouseMoves(false)
         NSCursor.arrow.set()
         orderOut(nil)
         close()
@@ -135,9 +139,18 @@ final class OverlayPanel: NSPanel {
     }
 }
 
+enum OverlayMode: Equatable, Sendable {
+    case annotate
+    case ocr
+    case scrolling
+}
+
 enum OverlayAction {
     case copy(CGImage, NSSize)
     case save(CGImage, NSSize)
     case pin(CGImage, CGRect)
+    case ocr(CGImage)
+    case scrollingRegion(CGRect)
+    case copiedColor(String)
     case cancel
 }

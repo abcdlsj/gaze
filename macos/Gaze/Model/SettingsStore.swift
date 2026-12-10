@@ -19,6 +19,7 @@ struct HotkeyConfig: Codable, Equatable, Sendable {
     var captureFullscreen: String = ""
     var captureWindow: String = ""
     var captureScrolling: String = "Shift+F1"
+    var captureOCR: String = ""
     var openClipboard: String = "Command+Shift+V"
 
     enum CodingKeys: String, CodingKey {
@@ -26,7 +27,20 @@ struct HotkeyConfig: Codable, Equatable, Sendable {
         case captureFullscreen = "capture_fullscreen"
         case captureWindow = "capture_window"
         case captureScrolling = "capture_scrolling"
+        case captureOCR = "capture_ocr"
         case openClipboard = "open_clipboard"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        captureArea = (try? c.decode(String.self, forKey: .captureArea)) ?? "F1"
+        captureFullscreen = (try? c.decode(String.self, forKey: .captureFullscreen)) ?? ""
+        captureWindow = (try? c.decode(String.self, forKey: .captureWindow)) ?? ""
+        captureScrolling = (try? c.decode(String.self, forKey: .captureScrolling)) ?? "Shift+F1"
+        captureOCR = (try? c.decode(String.self, forKey: .captureOCR)) ?? ""
+        openClipboard = (try? c.decode(String.self, forKey: .openClipboard)) ?? "Command+Shift+V"
     }
 }
 
@@ -75,6 +89,10 @@ struct AppSettings: Codable, Equatable, Sendable {
     var resizeRetina1x: Bool = false
     var copyAfterSave: Bool = false
     var playSound: Bool = false
+    var showMagnifier: Bool = true
+    var launchAtLogin: Bool = false
+    var scrollingMaxHeight: Int = 15_000
+    var scrollingSpeed: Double = 0.65
     var hotkeys: HotkeyConfig = HotkeyConfig()
     var editor: EditorDefaults = EditorDefaults()
 
@@ -84,6 +102,10 @@ struct AppSettings: Codable, Equatable, Sendable {
         case resizeRetina1x = "resize_retina_1x"
         case copyAfterSave = "copy_after_save"
         case playSound = "play_sound"
+        case showMagnifier = "show_magnifier"
+        case launchAtLogin = "launch_at_login"
+        case scrollingMaxHeight = "scrolling_max_height"
+        case scrollingSpeed = "scrolling_speed"
         case hotkeys
         case editor
     }
@@ -106,6 +128,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         resizeRetina1x = (try? c.decode(Bool.self, forKey: .resizeRetina1x)) ?? false
         copyAfterSave = (try? c.decode(Bool.self, forKey: .copyAfterSave)) ?? false
         playSound = (try? c.decode(Bool.self, forKey: .playSound)) ?? false
+        showMagnifier = (try? c.decode(Bool.self, forKey: .showMagnifier)) ?? true
+        launchAtLogin = (try? c.decode(Bool.self, forKey: .launchAtLogin)) ?? false
+        let rawMaxHeight = (try? c.decode(Int.self, forKey: .scrollingMaxHeight)) ?? 15_000
+        scrollingMaxHeight = max(2_000, min(50_000, rawMaxHeight))
+        let rawSpeed = (try? c.decode(Double.self, forKey: .scrollingSpeed)) ?? 0.65
+        scrollingSpeed = max(0.0, min(1.0, rawSpeed))
         hotkeys = (try? c.decode(HotkeyConfig.self, forKey: .hotkeys)) ?? HotkeyConfig()
         editor = (try? c.decode(EditorDefaults.self, forKey: .editor)) ?? EditorDefaults()
     }

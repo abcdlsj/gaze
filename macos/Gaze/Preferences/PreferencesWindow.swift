@@ -7,7 +7,7 @@ final class PreferencesWindowController {
     private var window: NSWindow?
     private let store: SettingsStore
 
-    nonisolated static let windowWidth: CGFloat = 520
+    nonisolated static let windowWidth: CGFloat = 540
     nonisolated static let windowSize = NSSize(width: windowWidth, height: PrefTab.general.preferredHeight)
 
     init(store: SettingsStore) {
@@ -28,12 +28,12 @@ final class PreferencesWindowController {
             backing: .buffered,
             defer: false
         )
-        win.title = "Gaze Preferences"
+        win.title = "Settings"
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
-        win.backgroundColor = GazeTheme.windowBgNS
+        win.backgroundColor = .windowBackgroundColor
 
         let rootView = PreferencesRootView(
             store: store,
@@ -88,10 +88,10 @@ enum PrefTab: String, CaseIterable, Identifiable {
 
     var preferredHeight: CGFloat {
         switch self {
-        case .general: return 414
-        case .hotkeys: return 304
-        case .permissions: return 288
-        case .about: return 318
+        case .general: return 480
+        case .hotkeys: return 364
+        case .permissions: return 316
+        case .about: return 336
         }
     }
 }
@@ -117,21 +117,24 @@ struct PreferencesRootView: View {
         self.onPreferredHeightChange = onPreferredHeightChange
     }
 
+    private var canvasBackground: Color {
+        colorScheme == .dark
+            ? Color(nsColor: NSColor(srgbRed: 0.145, green: 0.145, blue: 0.155, alpha: 1))
+            : Color.white
+    }
+
+    private var toolbarBackground: Color {
+        colorScheme == .dark
+            ? Color(nsColor: NSColor(srgbRed: 0.175, green: 0.175, blue: 0.188, alpha: 1))
+            : Color(nsColor: NSColor(srgbRed: 0.968, green: 0.968, blue: 0.972, alpha: 1))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             unifiedToolbarHeader
 
-            // Dual-hairline physical seam (Shottr / macOS Pro craft)
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(colorScheme == .dark ? Color.black.opacity(0.55) : Color.black.opacity(0.09))
-                    .frame(height: 0.75)
-                Rectangle()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.white.opacity(0.75))
-                    .frame(height: 0.75)
-            }
+            Divider()
 
-            // Tab Content Canvas
             Group {
                 switch selectedTab {
                 case .general:
@@ -144,22 +147,17 @@ struct PreferencesRootView: View {
                     aboutSection
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 18)
+            .padding(.horizontal, 28)
+            .padding(.top, 20)
+            .padding(.bottom, 22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(canvasBackground)
         }
         .frame(
             width: PreferencesWindowController.windowWidth,
             height: selectedTab.preferredHeight
         )
-        .background(
-            LinearGradient(
-                colors: [GazeTheme.windowBg, GazeTheme.windowBgBottom],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        .background(canvasBackground)
         .ignoresSafeArea()
         .onChange(of: selectedTab) { _, tab in
             confirmResetAll = false
@@ -174,7 +172,7 @@ struct PreferencesRootView: View {
     }
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.2"
     }
 
     private func refreshPermissions() {
@@ -182,488 +180,372 @@ struct PreferencesRootView: View {
         hasAccessibility = PermissionsManager.hasAccessibility
     }
 
-    // MARK: - Unified Frosted Top Toolbar (Shottr-grade Pro Utility Chrome)
+    // MARK: - Native macOS Settings Toolbar (Shottr-inspired)
 
     private var unifiedToolbarHeader: some View {
-        ZStack {
-            HeaderVibrancyView()
-            GazeTheme.headerBg
+        VStack(spacing: 8) {
+            Text("Settings")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary.opacity(0.85))
+                .frame(height: 18)
+                .padding(.top, 8)
 
-            // Ultra-subtle top rim highlight in dark mode
-            if colorScheme == .dark {
-                VStack {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.06))
-                        .frame(height: 0.75)
-                    Spacer()
-                }
-            }
-
-            VStack(spacing: 6) {
-                // Quiet title aligned with macOS traffic lights
-                Text("Gaze")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .tracking(0.1)
-                    .foregroundStyle(GazeTheme.inkSecondary)
-                    .frame(height: 18)
-                    .padding(.top, 7)
-
-                // Centered icon-above-label precision toolbar tabs
-                HStack(spacing: 8) {
-                    ForEach(PrefTab.allCases) { tab in
-                        ToolbarTabButton(
-                            tab: tab,
-                            isSelected: selectedTab == tab
-                        ) {
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                selectedTab = tab
-                            }
+            HStack(spacing: 6) {
+                ForEach(PrefTab.allCases) { tab in
+                    NativeToolbarTabButton(
+                        tab: tab,
+                        isSelected: selectedTab == tab
+                    ) {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            selectedTab = tab
                         }
                     }
                 }
-                .padding(.bottom, 9)
             }
+            .padding(.bottom, 10)
         }
-        .frame(height: 82)
+        .frame(maxWidth: .infinity)
+        .frame(height: 92)
+        .background(toolbarBackground)
     }
 
-    // MARK: - General Tab
+    // MARK: - General Tab (Airy Two-Column Native Form)
 
     private var generalSection: some View {
-        VStack(spacing: 12) {
-            // Card 1: Storage & Export Format
-            CraftCard {
-                VStack(spacing: 0) {
-                    // Inline Save Folder Row
+        VStack(spacing: 0) {
+            // Section 1: Save & Image Format
+            VStack(spacing: 12) {
+                FormRow(label: "Save folder") {
                     HStack(spacing: 8) {
-                        Text("Save Folder")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-
-                        Spacer(minLength: 6)
-
                         Button {
                             let url = store.ensureScreenshotsDirectory()
                             NSWorkspace.shared.open(url)
                         } label: {
-                            HStack(spacing: 5.5) {
-                                KubaiIconView(name: .folderOpen, size: 12, strokeWidth: 1.75)
-                                    .foregroundStyle(GazeTheme.accent)
+                            HStack(spacing: 5) {
+                                KubaiIconView(name: .folderOpen, size: 12.5, strokeWidth: 1.7)
+                                    .foregroundStyle(Color.accentColor)
                                 Text(abbreviatedPath(store.settings.screenshotsFolder))
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(GazeTheme.inkSecondary)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.primary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
-                            .padding(.horizontal, 8.5)
-                            .padding(.vertical, 4.5)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(GazeTheme.controlBg.opacity(colorScheme == .dark ? 0.75 : 0.65))
+                                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.04))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .stroke(GazeTheme.borderSubtle, lineWidth: 0.75)
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
                             )
                         }
                         .buttonStyle(.plain)
-                        .help("Click to reveal screenshots folder in Finder")
+                        .help("Reveal screenshots folder in Finder")
 
-                        TactileButton(title: "Change…") {
+                        Button("Change…") {
                             chooseFolder()
                         }
+                        .controlSize(.regular)
                     }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10.5)
+                }
 
-                    cardDivider
-
-                    // Visual Dual-Card Save Format Selector
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Image Format")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-
-                        HStack(spacing: 8) {
-                            FormatOptionTile(
-                                title: "PNG",
-                                badge: "LOSSLESS",
-                                detail: "Crisp pixels & alpha",
-                                isSelected: store.settings.saveFormat == .png
-                            ) {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    store.settings.saveFormat = .png
-                                }
-                            }
-
-                            FormatOptionTile(
-                                title: "Auto",
-                                badge: "SMART",
-                                detail: "PNG for UI, JPEG for photos",
-                                isSelected: store.settings.saveFormat == .auto
-                            ) {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    store.settings.saveFormat = .auto
-                                }
-                            }
+                FormRow(label: "Image format") {
+                    HStack(spacing: 18) {
+                        NativeRadioOption(
+                            title: "PNG (Lossless)",
+                            isSelected: store.settings.saveFormat == .png
+                        ) {
+                            store.settings.saveFormat = .png
+                        }
+                        NativeRadioOption(
+                            title: "Auto (PNG / JPEG)",
+                            isSelected: store.settings.saveFormat == .auto
+                        ) {
+                            store.settings.saveFormat = .auto
                         }
                     }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 11)
                 }
             }
 
-            // Card 2: Capture Behavior
-            CraftCard {
-                VStack(spacing: 0) {
-                    toggleRow(
-                        title: "Downscale Retina to 1×",
-                        hint: "Export logical 1× pixels",
-                        isOn: $store.settings.resizeRetina1x
-                    )
-                    cardDivider
-                    toggleRow(
-                        title: "Copy to clipboard on save",
-                        hint: "Keep image ready to paste",
-                        isOn: $store.settings.copyAfterSave
-                    )
-                    cardDivider
-                    toggleRow(
-                        title: "Sound feedback",
-                        hint: "Subtle shutter & action cues",
-                        isOn: $store.settings.playSound
-                    )
+            sectionDivider
+
+            // Section 2: Scrolling Screenshot
+            VStack(spacing: 12) {
+                FormRow(label: "Scrolling max height") {
+                    HStack(spacing: 7) {
+                        TextField(
+                            "",
+                            value: $store.settings.scrollingMaxHeight,
+                            format: .number
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 88)
+                        .multilineTextAlignment(.trailing)
+                        .onChange(of: store.settings.scrollingMaxHeight) { _, newVal in
+                            let clamped = max(2_000, min(50_000, newVal))
+                            if clamped != newVal {
+                                store.settings.scrollingMaxHeight = clamped
+                            }
+                        }
+
+                        Text("px")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                FormRow(label: "Scrolling speed") {
+                    HStack(spacing: 8) {
+                        Slider(value: $store.settings.scrollingSpeed, in: 0...1, step: 0.05)
+                            .frame(width: 196)
+                        Text(scrollingSpeedLabel)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .leading)
+                    }
+                }
+            }
+
+            sectionDivider
+
+            // Section 3: Selection & Floating Magnifier
+            VStack(spacing: 11) {
+                FormRow(label: "Floating magnifier", alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Show pixel lens", isOn: $store.settings.showMagnifier)
+                            .toggleStyle(.checkbox)
+                            .font(.system(size: 13))
+
+                        Text("Displays an 11×11 pixel loupe and HEX color while selecting. Press C to copy color.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            sectionDivider
+
+            // Section 4: Autostart & After Capture
+            VStack(spacing: 10) {
+                FormRow(label: "Autostart") {
+                    Toggle("Launch at startup", isOn: $store.settings.launchAtLogin)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 13))
+                }
+
+                FormRow(label: "After save") {
+                    HStack(spacing: 16) {
+                        Toggle("Copy to clipboard", isOn: $store.settings.copyAfterSave)
+                            .toggleStyle(.checkbox)
+                            .font(.system(size: 13))
+
+                        Toggle("Downscale 1×", isOn: $store.settings.resizeRetina1x)
+                            .toggleStyle(.checkbox)
+                            .font(.system(size: 13))
+                    }
+                }
+
+                FormRow(label: "Feedback") {
+                    Toggle("Play shutter sound", isOn: $store.settings.playSound)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 13))
                 }
             }
         }
     }
 
-    private func toggleRow(title: String, hint: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(GazeTheme.inkPrimary)
-                Text(hint)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(GazeTheme.inkTertiary)
-            }
-            Spacer()
-            TactileSwitch(isOn: isOn)
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
+    private var scrollingSpeedLabel: String {
+        if store.settings.scrollingSpeed < 0.35 { return "Slow" }
+        if store.settings.scrollingSpeed > 0.72 { return "Fast" }
+        return "Normal"
     }
 
     // MARK: - Shortcuts Tab
 
     private var hotkeysSection: some View {
-        VStack(spacing: 10) {
-            CraftCard {
-                VStack(spacing: 0) {
-                    hotkeyRow(
-                        icon: .crop,
-                        title: "Capture Area",
-                        hint: "Drag region or snap window",
-                        shortcut: $store.settings.hotkeys.captureArea
-                    )
-                    cardDivider
-                    hotkeyRow(
-                        icon: .monitor,
-                        title: "Capture Fullscreen",
-                        hint: "Freeze active display",
-                        shortcut: $store.settings.hotkeys.captureFullscreen
-                    )
-                    cardDivider
-                    hotkeyRow(
-                        icon: .pin,
-                        title: "Pin Clipboard",
-                        hint: "Float image above windows",
-                        shortcut: $store.settings.hotkeys.openClipboard
-                    )
+        VStack(spacing: 0) {
+            VStack(spacing: 12) {
+                FormRow(label: "Capture Area") {
+                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureArea)
+                }
+                FormRow(label: "Scrolling Capture") {
+                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureScrolling)
+                }
+                FormRow(label: "Capture Text (OCR)") {
+                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureOCR)
+                }
+                FormRow(label: "Capture Fullscreen") {
+                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureFullscreen)
+                }
+                FormRow(label: "Pin Clipboard") {
+                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.openClipboard)
                 }
             }
 
-            HStack(spacing: 8) {
-                Text("Click a field to record · Esc cancels · ⌫ clears")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(GazeTheme.inkTertiary)
+            sectionDivider
+
+            HStack {
+                Text("Click a shortcut to record · Esc cancels · ⌫ clears")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Reset Defaults") {
                     store.settings.hotkeys = HotkeyConfig()
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(GazeTheme.accent)
+                .controlSize(.small)
             }
-            .padding(.horizontal, 4)
         }
-    }
-
-    private func hotkeyRow(
-        icon: KubaiIconName,
-        title: String,
-        hint: String,
-        shortcut: Binding<String>
-    ) -> some View {
-        HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(GazeTheme.controlBg.opacity(colorScheme == .dark ? 0.85 : 0.72))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(GazeTheme.borderSubtle, lineWidth: 0.5)
-                    )
-                    .frame(width: 28, height: 28)
-                KubaiIconView(name: icon, size: 13.5, strokeWidth: 1.75)
-                    .foregroundStyle(GazeTheme.inkSecondary)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(GazeTheme.inkPrimary)
-                Text(hint)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(GazeTheme.inkTertiary)
-            }
-
-            Spacer(minLength: 8)
-
-            HotkeyRecorderControl(shortcut: shortcut)
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
     }
 
     // MARK: - Permissions Tab
 
     private var permissionsSection: some View {
-        VStack(spacing: 10) {
-            CraftCard {
-                VStack(spacing: 0) {
-                    permissionRow(
-                        title: "Screen Recording",
-                        hint: "Required by ScreenCaptureKit to capture pixels and snap windows.",
-                        granted: hasScreenRecording,
-                        isOptional: false
-                    ) {
-                        PermissionsManager.openScreenRecordingSettings()
-                    }
-
-                    cardDivider
-
-                    permissionRow(
-                        title: "Accessibility",
-                        hint: "Optional — reserved for upcoming scrolling capture auto-scroll.",
-                        granted: hasAccessibility,
-                        isOptional: true
-                    ) {
-                        PermissionsManager.openAccessibilitySettings()
+        VStack(spacing: 0) {
+            VStack(spacing: 14) {
+                FormRow(label: "Screen Recording", alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 10) {
+                            statusIndicator(granted: hasScreenRecording)
+                            if !hasScreenRecording {
+                                Button("Open Settings…") {
+                                    PermissionsManager.requestScreenRecording()
+                                    PermissionsManager.openScreenRecordingSettings()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                        Text("Required by ScreenCaptureKit to capture pixels and snap windows.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-            }
 
-            HStack {
-                Text("Refreshes automatically when returning to Gaze")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(GazeTheme.inkTertiary)
-                Spacer()
-                Button("Refresh") {
-                    refreshPermissions()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(GazeTheme.accent)
-            }
-            .padding(.horizontal, 4)
-        }
-    }
-
-    private func permissionRow(
-        title: String,
-        hint: String,
-        granted: Bool,
-        isOptional: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        let tone: Color = granted
-            ? GazeTheme.statusGranted
-            : (isOptional ? GazeTheme.inkSecondary : GazeTheme.statusPending)
-
-        return HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(tone.opacity(colorScheme == .dark ? 0.16 : 0.11))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(tone.opacity(0.22), lineWidth: 0.5)
-                    )
-                    .frame(width: 32, height: 32)
-                KubaiIconView(name: granted ? .shieldCheck : .shieldAlert, size: 15.5, strokeWidth: 1.75)
-                    .foregroundStyle(tone)
-            }
-
-            VStack(alignment: .leading, spacing: 2.5) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(GazeTheme.inkPrimary)
-
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(tone)
-                            .frame(width: 5, height: 5)
-                        Text(granted ? "Granted" : (isOptional ? "Optional" : "Required"))
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(tone)
-                    }
-                    .padding(.horizontal, 6.5)
+                Divider()
                     .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(tone.opacity(colorScheme == .dark ? 0.16 : 0.11))
-                    )
-                }
 
-                Text(hint)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(GazeTheme.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                FormRow(label: "Accessibility", alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 10) {
+                            statusIndicator(granted: hasAccessibility, optionalLabel: "Optional")
+                            if !hasAccessibility {
+                                Button("Open Settings…") {
+                                    PermissionsManager.openAccessibilitySettings()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                        Text("Enables automatic mouse-wheel scrolling during Scrolling Capture. Without it, you can still scroll manually.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
 
             Spacer(minLength: 8)
 
-            if !granted {
-                TactileButton(title: "Open Settings", action: action)
+            HStack {
+                Spacer()
+                Button("Refresh Status") {
+                    refreshPermissions()
+                }
+                .controlSize(.small)
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 12.5)
+    }
+
+    private func statusIndicator(granted: Bool, optionalLabel: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(granted ? Color.green : (optionalLabel != nil ? Color.orange : Color.red))
+                .frame(width: 8, height: 8)
+            Text(granted ? "Granted" : (optionalLabel ?? "Not Granted"))
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.primary)
+        }
     }
 
     // MARK: - About Tab
 
     private var aboutSection: some View {
-        VStack(spacing: 12) {
-            CraftCard {
-                HStack(spacing: 14) {
-                    ZStack {
-                        // Subtle concentric optical halo
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        GazeTheme.accent.opacity(colorScheme == .dark ? 0.24 : 0.14),
-                                        Color.clear
-                                    ],
-                                    center: .center,
-                                    startRadius: 6,
-                                    endRadius: 34
-                                )
-                            )
-                            .frame(width: 64, height: 64)
-                        GazeMiniMark(size: 46)
-                    }
-                    .frame(width: 54, height: 54)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 7) {
-                            Text("Gaze")
-                                .font(.system(size: 16, weight: .semibold))
-                                .tracking(-0.2)
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Text("v\(appVersion)")
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(GazeTheme.inkSecondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(
-                                    Capsule()
-                                        .fill(GazeTheme.controlBg)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .stroke(GazeTheme.borderSubtle, lineWidth: 0.5)
-                                )
-                        }
-                        Text("Precision screenshot & annotation for macOS 14+.")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(GazeTheme.inkSecondary)
-                        Text("Native Swift · AppKit · ScreenCaptureKit")
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(GazeTheme.inkTertiary)
-                    }
-                    Spacer()
+        VStack(spacing: 14) {
+            VStack(spacing: 8) {
+                if let appIcon = NSApp.applicationIconImage {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 56, height: 56)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 13)
+                Text("Gaze")
+                    .font(.system(size: 16, weight: .semibold))
+                Text("Version \(appVersion) · Native Screenshot, Scrolling & OCR")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 2)
+
+            Divider()
+
+            FormRow(label: "Config file") {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.defaultFileURL])
+                } label: {
+                    Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .help("Reveal settings.json in Finder")
             }
 
-            CraftCard {
-                VStack(spacing: 0) {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1.5) {
-                            Text("Settings File")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
-                                .font(.system(size: 9.5, design: .monospaced))
-                                .foregroundStyle(GazeTheme.inkTertiary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer(minLength: 8)
-                        TactileButton(title: "Reveal") {
-                            let url = SettingsStore.defaultFileURL
-                            NSWorkspace.shared.activateFileViewerSelecting([url])
-                        }
-                    }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
+            Spacer(minLength: 4)
 
-                    cardDivider
-
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1.5) {
-                            Text("Reset Preferences")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Text("Restore all settings and shortcuts to defaults")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(GazeTheme.inkTertiary)
+            HStack {
+                Spacer()
+                if confirmResetAll {
+                    HStack(spacing: 8) {
+                        Text("Reset all settings?")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Button("Cancel") { confirmResetAll = false }
+                            .controlSize(.small)
+                        Button("Reset") {
+                            store.settings = AppSettings()
+                            confirmResetAll = false
                         }
-                        Spacer(minLength: 8)
-                        if confirmResetAll {
-                            HStack(spacing: 6) {
-                                TactileButton(title: "Cancel") {
-                                    confirmResetAll = false
-                                }
-                                DestructiveActionButton(title: "Confirm Reset") {
-                                    store.settings = AppSettings()
-                                    confirmResetAll = false
-                                }
-                            }
-                        } else {
-                            TactileButton(title: "Reset…") {
-                                confirmResetAll = true
-                            }
-                        }
+                        .controlSize(.small)
                     }
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
+                } else {
+                    Button("Reset All Settings…") {
+                        confirmResetAll = true
+                    }
+                    .controlSize(.small)
                 }
             }
         }
     }
 
-    // MARK: - Helpers
+    private var sectionDivider: some View {
+        Divider()
+            .padding(.vertical, 14)
+    }
 
-    private var cardDivider: some View {
-        Rectangle()
-            .fill(GazeTheme.borderSubtle)
-            .frame(height: 0.75)
-            .padding(.leading, 13)
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: store.settings.screenshotsFolder, isDirectory: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            store.settings.screenshotsFolder = url.path
+        }
     }
 
     private func abbreviatedPath(_ path: String) -> String {
@@ -673,372 +555,93 @@ struct PreferencesRootView: View {
         }
         return path
     }
+}
 
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
-            store.settings.screenshotsFolder = url.path
+// MARK: - Native Form Helpers
+
+private struct FormRow<Content: View>: View {
+    let label: String
+    var alignment: VerticalAlignment = .center
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(alignment: alignment, spacing: 14) {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(.primary)
+                .frame(width: 170, alignment: .trailing)
+                .padding(.top, alignment == .top ? 1 : 0)
+
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
 
-// MARK: - Unified Top Toolbar Components
-
-private struct HeaderVibrancyView: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .headerView
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
-private struct ToolbarTabButton: View {
+private struct NativeToolbarTabButton: View {
     @Environment(\.colorScheme) private var colorScheme
     let tab: PrefTab
     let isSelected: Bool
     let action: () -> Void
+
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3.5) {
-                KubaiIconView(name: tab.icon, size: 18, strokeWidth: isSelected ? 1.85 : 1.55)
-                    .foregroundStyle(isSelected ? GazeTheme.accent : GazeTheme.inkSecondary)
-
+            VStack(spacing: 4) {
+                KubaiIconView(name: tab.icon, size: 20, strokeWidth: isSelected ? 1.85 : 1.55)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                 Text(tab.rawValue)
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
+                    .font(.system(size: 11, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
             }
-            .frame(width: 90, height: 46)
+            .frame(width: 78, height: 52)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         isSelected
-                            ? (colorScheme == .dark
-                                ? AnyShapeStyle(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.13), Color.white.opacity(0.07)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                                : AnyShapeStyle(
-                                    LinearGradient(
-                                        colors: [Color.white, Color(red: 0.975, green: 0.978, blue: 0.99)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                ))
-                            : AnyShapeStyle(isHovered ? Color(nsColor: GazeTheme.hoverFillNS) : Color.clear)
-                    )
-                    .shadow(
-                        color: isSelected
-                            ? (colorScheme == .dark ? Color.black.opacity(0.32) : Color.black.opacity(0.07))
-                            : .clear,
-                        radius: isSelected ? 2.5 : 0,
-                        x: 0,
-                        y: isSelected ? 1 : 0
+                            ? (colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.06))
+                            : (isHovered ? Color.primary.opacity(0.035) : Color.clear)
                     )
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? LinearGradient(
-                                colors: colorScheme == .dark
-                                    ? [Color.white.opacity(0.18), Color.white.opacity(0.05)]
-                                    : [Color.black.opacity(0.06), Color.black.opacity(0.10)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            : LinearGradient(colors: [.clear], startPoint: .top, endPoint: .bottom),
-                        lineWidth: 0.75
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
     }
 }
 
-// MARK: - Anodized / Porcelain Crafted Surfaces & Controls
-
-private struct CraftCard<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        content()
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(GazeTheme.cardBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: colorScheme == .dark
-                                ? [Color.white.opacity(0.14), Color.white.opacity(0.04)]
-                                : [Color.black.opacity(0.065), Color.black.opacity(0.085)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.75
-                    )
-            )
-            .shadow(
-                color: colorScheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.045),
-                radius: colorScheme == .dark ? 5 : 3,
-                x: 0,
-                y: colorScheme == .dark ? 2 : 1.2
-            )
-    }
-}
-
-private struct FormatOptionTile: View {
-    @Environment(\.colorScheme) private var colorScheme
+private struct NativeRadioOption: View {
     let title: String
-    let badge: String
-    let detail: String
     let isSelected: Bool
     let action: () -> Void
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 3.5) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(GazeTheme.inkPrimary)
-
-                    Text(badge)
-                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                        .tracking(0.3)
-                        .foregroundStyle(isSelected ? GazeTheme.accent : GazeTheme.inkTertiary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? GazeTheme.accent.opacity(colorScheme == .dark ? 0.20 : 0.12) : GazeTheme.controlBg)
-                        )
-
-                    Spacer()
-
-                    ZStack {
+            HStack(spacing: 6) {
+                ZStack {
+                    Circle()
+                        .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.08))
+                        .frame(width: 15, height: 15)
+                    Circle()
+                        .stroke(isSelected ? Color.accentColor : Color.primary.opacity(0.22), lineWidth: 0.75)
+                        .frame(width: 15, height: 15)
+                    if isSelected {
                         Circle()
-                            .stroke(
-                                isSelected ? GazeTheme.accent : GazeTheme.borderStrong,
-                                lineWidth: isSelected ? 1.5 : 1
-                            )
-                            .frame(width: 14, height: 14)
-                        if isSelected {
-                            Circle()
-                                .fill(GazeTheme.accent)
-                                .frame(width: 7.5, height: 7.5)
-                        }
+                            .fill(Color.white)
+                            .frame(width: 5.5, height: 5.5)
                     }
                 }
-
-                Text(detail)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(GazeTheme.inkSecondary)
-                    .lineLimit(1)
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary)
             }
-            .padding(.horizontal, 10.5)
-            .padding(.vertical, 8.5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        isSelected
-                            ? GazeTheme.accent.opacity(colorScheme == .dark ? 0.13 : 0.065)
-                            : (isHovered
-                                ? GazeTheme.controlBg.opacity(0.85)
-                                : GazeTheme.controlBg.opacity(colorScheme == .dark ? 0.52 : 0.45))
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(
-                        isSelected ? GazeTheme.accent.opacity(0.72) : GazeTheme.borderSubtle,
-                        lineWidth: isSelected ? 1.15 : 0.75
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
-private struct TactileSwitch: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Button {
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
-                isOn.toggle()
-            }
-        } label: {
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule(style: .continuous)
-                    .fill(
-                        isOn
-                            ? AnyShapeStyle(
-                                LinearGradient(
-                                    colors: [GazeTheme.accent, GazeTheme.accentStrong],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            : AnyShapeStyle(
-                                colorScheme == .dark
-                                    ? Color.white.opacity(0.14)
-                                    : Color.black.opacity(0.14)
-                            )
-                    )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .stroke(
-                                isOn ? Color.white.opacity(0.18) : Color.black.opacity(colorScheme == .dark ? 0.35 : 0.08),
-                                lineWidth: 0.5
-                            )
-                    )
-                    .frame(width: 32, height: 18)
-
-                Circle()
-                    .fill(Color.white)
-                    .shadow(color: Color.black.opacity(0.24), radius: 1.5, x: 0, y: 0.8)
-                    .frame(width: 14, height: 14)
-                    .padding(2)
-            }
-            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 }
 
-private struct TactileButton: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let title: String
-    let action: () -> Void
-    @State private var isHovered = false
+// MARK: - Clean Native Hotkey Recorder Control
 
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(GazeTheme.inkPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(
-                            colorScheme == .dark
-                                ? LinearGradient(
-                                    colors: isHovered
-                                        ? [Color.white.opacity(0.15), Color.white.opacity(0.10)]
-                                        : [Color.white.opacity(0.10), Color.white.opacity(0.06)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                : LinearGradient(
-                                    colors: isHovered
-                                        ? [Color(red: 0.96, green: 0.965, blue: 0.98), Color(red: 0.93, green: 0.935, blue: 0.955)]
-                                        : [Color.white, Color(red: 0.97, green: 0.972, blue: 0.982)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: colorScheme == .dark
-                                    ? [Color.white.opacity(0.18), Color.white.opacity(0.06)]
-                                    : [Color.black.opacity(0.10), Color.black.opacity(0.16)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.7
-                        )
-                )
-                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.25 : 0.05), radius: 1, x: 0, y: 0.7)
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
-private struct DestructiveActionButton: View {
-    let title: String
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(GazeTheme.destructive.opacity(isHovered ? 0.9 : 1.0))
-                )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
-private struct GazeMiniMark: View {
-    let size: CGFloat
-
-    var body: some View {
-        let radius = size * 0.24
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.16, green: 0.17, blue: 0.21), Color(red: 0.08, green: 0.09, blue: 0.12)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.28), Color.white.opacity(0.06)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.85
-                        )
-                )
-                .shadow(color: Color.black.opacity(0.24), radius: 4, x: 0, y: 2)
-
-            KubaiIconView(name: .aperture, size: size * 0.56, strokeWidth: 1.75)
-                .foregroundStyle(Color.white.opacity(0.95))
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-// MARK: - Physical Sculpted Keycap Recorder
-
-/// Interactive macOS sculpted keycap shortcut recorder (click to record, Esc to cancel, Delete to clear).
 private struct HotkeyRecorderControl: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var shortcut: String
@@ -1047,21 +650,7 @@ private struct HotkeyRecorderControl: View {
     @State private var monitor: Any?
 
     var body: some View {
-        HStack(spacing: 4) {
-            if !shortcut.isEmpty && !isRecording && isHovered {
-                Button {
-                    shortcut = ""
-                } label: {
-                    KubaiIconView(name: .close, size: 10, strokeWidth: 2)
-                        .foregroundStyle(GazeTheme.inkTertiary)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(GazeTheme.controlBg))
-                }
-                .buttonStyle(.plain)
-                .help("Clear shortcut")
-                .transition(.opacity)
-            }
-
+        HStack(spacing: 6) {
             Button {
                 if isRecording {
                     stopRecording()
@@ -1071,47 +660,51 @@ private struct HotkeyRecorderControl: View {
             } label: {
                 HStack(spacing: 4) {
                     if isRecording {
-                        Circle()
-                            .fill(GazeTheme.accent)
-                            .frame(width: 5.5, height: 5.5)
-                        Text("Press keys…")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(GazeTheme.accentStrong)
+                        Text("Press shortcut…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.accentColor)
                     } else if shortcut.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("Record")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkTertiary)
+                        Text("Click to record")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
                     } else {
-                        ForEach(Self.displayTokens(for: shortcut), id: \.self) { token in
-                            SculptedKeycap(label: token)
-                        }
+                        Text(Self.displayString(for: shortcut))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.primary)
                     }
                 }
-                .padding(.horizontal, 6.5)
-                .frame(minWidth: 92, minHeight: 28)
+                .frame(width: 148, height: 26)
                 .background(
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(
                             isRecording
-                                ? GazeTheme.accent.opacity(colorScheme == .dark ? 0.16 : 0.10)
-                                : GazeTheme.controlBg.opacity(isHovered ? 1.0 : (colorScheme == .dark ? 0.85 : 0.72))
+                                ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.08)
+                                : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.04)
                         )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .stroke(
-                            isRecording ? GazeTheme.accent.opacity(0.75) : GazeTheme.borderSubtle,
-                            lineWidth: isRecording ? 1.25 : 0.75
+                            isRecording ? Color.accentColor : Color.primary.opacity(isHovered ? 0.24 : 0.14),
+                            lineWidth: isRecording ? 1.5 : 0.75
                         )
                 )
             }
             .buttonStyle(.plain)
-        }
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.12)) {
-                isHovered = hovering
+
+            if !shortcut.trimmingCharacters(in: .whitespaces).isEmpty && !isRecording {
+                Button {
+                    shortcut = ""
+                } label: {
+                    KubaiIconView(name: .close, size: 11, strokeWidth: 1.8)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(.plain)
+                .help("Clear shortcut")
             }
         }
+        .onHover { isHovered = $0 }
         .onDisappear { stopRecording() }
     }
 
@@ -1119,11 +712,11 @@ private struct HotkeyRecorderControl: View {
         stopRecording()
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { // Esc cancels
+            if event.keyCode == 53 {
                 stopRecording()
                 return nil
             }
-            if event.keyCode == 51 || event.keyCode == 117 { // Delete / Forward Delete clears
+            if event.keyCode == 51 || event.keyCode == 117 {
                 shortcut = ""
                 stopRecording()
                 return nil
@@ -1144,7 +737,7 @@ private struct HotkeyRecorderControl: View {
         }
     }
 
-    private static func displayTokens(for raw: String) -> [String] {
+    private static func displayString(for raw: String) -> String {
         raw.split(separator: "+").map { part in
             let token = part.trimmingCharacters(in: .whitespaces).lowercased()
             switch token {
@@ -1154,7 +747,7 @@ private struct HotkeyRecorderControl: View {
             case "ctrl", "control": return "⌃"
             default: return token.uppercased()
             }
-        }
+        }.joined(separator: " ")
     }
 
     private static func formatEvent(_ event: NSEvent) -> String? {
@@ -1227,55 +820,5 @@ private struct HotkeyRecorderControl: View {
         case kVK_F12: return "F12"
         default: return nil
         }
-    }
-}
-
-private struct SculptedKeycap: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let label: String
-
-    var body: some View {
-        Text(label)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .foregroundStyle(GazeTheme.inkPrimary)
-            .frame(minWidth: 20, minHeight: 20)
-            .padding(.horizontal, 4.5)
-            .background(
-                ZStack {
-                    // Physical bottom keycap lip
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(colorScheme == .dark ? Color.black.opacity(0.65) : Color.black.opacity(0.14))
-                        .offset(y: 1.25)
-
-                    // Sculpted top face
-                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                        .fill(
-                            colorScheme == .dark
-                                ? LinearGradient(
-                                    colors: [Color(red: 0.24, green: 0.245, blue: 0.28), Color(red: 0.17, green: 0.175, blue: 0.205)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                : LinearGradient(
-                                    colors: [Color.white, Color(red: 0.945, green: 0.95, blue: 0.965)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                        )
-                }
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: colorScheme == .dark
-                                ? [Color.white.opacity(0.22), Color.white.opacity(0.05)]
-                                : [Color.white.opacity(0.90), Color.black.opacity(0.12)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.65
-                    )
-            )
     }
 }
