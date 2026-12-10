@@ -218,6 +218,16 @@ final class CaptureEngineTests: XCTestCase {
 
         XCTAssertEqual(detected.map(\.windowID), [52, 53, 54])
     }
+
+    func testValidWindowIDRejectsNonPositiveAndOutOfRangeValues() {
+        XCTAssertNil(AppController.validWindowID(from: 0))
+        XCTAssertNil(AppController.validWindowID(from: -1))
+        XCTAssertNil(AppController.validWindowID(from: Int.min))
+        XCTAssertNil(AppController.validWindowID(from: Int.max))
+        XCTAssertNil(AppController.validWindowID(from: Int(UInt32.max) + 1))
+        XCTAssertEqual(AppController.validWindowID(from: 1), 1)
+        XCTAssertEqual(AppController.validWindowID(from: Int(UInt32.max)), UInt32.max)
+    }
 }
 
 @MainActor

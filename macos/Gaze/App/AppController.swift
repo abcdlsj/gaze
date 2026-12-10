@@ -219,6 +219,11 @@ final class AppController {
         hotkeyManager.setEscapeInterceptEnabled(true)
     }
 
+    nonisolated static func validWindowID(from windowNumber: Int) -> CGWindowID? {
+        guard windowNumber > 0 else { return nil }
+        return CGWindowID(exactly: windowNumber)
+    }
+
     private func ownCaptureChromeWindowIDs() -> Set<CGWindowID> {
         var keepWindows = Set<ObjectIdentifier>()
         if let prefsWindow = preferencesController.preferencesWindow {
@@ -229,10 +234,13 @@ final class AppController {
         }
 
         var excluded = Set<CGWindowID>()
-        for win in NSApp.windows where win.windowNumber > 0 {
-            if !keepWindows.contains(ObjectIdentifier(win)) {
-                excluded.insert(CGWindowID(win.windowNumber))
+        for win in NSApp.windows {
+            guard !keepWindows.contains(ObjectIdentifier(win)),
+                  let wid = Self.validWindowID(from: win.windowNumber)
+            else {
+                continue
             }
+            excluded.insert(wid)
         }
         if let hudID = CaptureHUDToast.shared.windowID {
             excluded.insert(hudID)

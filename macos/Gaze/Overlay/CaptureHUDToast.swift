@@ -10,8 +10,8 @@ final class CaptureHUDToast {
     private var dismissWorkItem: DispatchWorkItem?
 
     var windowID: CGWindowID? {
-        guard let panel, panel.windowNumber > 0 else { return nil }
-        return CGWindowID(panel.windowNumber)
+        guard let panel else { return nil }
+        return AppController.validWindowID(from: panel.windowNumber)
     }
 
     private init() {}
