@@ -93,14 +93,20 @@ final class VisualSnapshotTests: XCTestCase {
     @MainActor
     func testRenderPreferencesWindowSnapshots() throws {
         let store = SettingsStore()
-        for (tab, filename) in [
-            (PrefTab.general, "/tmp/gaze-prefs-general.png"),
-            (PrefTab.hotkeys, "/tmp/gaze-prefs-hotkeys.png"),
-            (PrefTab.editor, "/tmp/gaze-prefs-annotation.png"),
-        ] {
+        let cases: [(PrefTab, NSAppearance.Name, String)] = [
+            (.general, .aqua, "/tmp/gaze-prefs-general.png"),
+            (.hotkeys, .aqua, "/tmp/gaze-prefs-hotkeys.png"),
+            (.editor, .aqua, "/tmp/gaze-prefs-annotation.png"),
+            (.permissions, .aqua, "/tmp/gaze-prefs-permissions.png"),
+            (.about, .aqua, "/tmp/gaze-prefs-about.png"),
+            (.general, .darkAqua, "/tmp/gaze-prefs-general-dark.png"),
+            (.editor, .darkAqua, "/tmp/gaze-prefs-annotation-dark.png"),
+        ]
+        for (tab, appearanceName, filename) in cases {
             let root = PreferencesRootView(store: store, initialTab: tab)
             let hosting = NSHostingController(rootView: root)
-            let size = NSSize(width: 480, height: tab.preferredHeight)
+            hosting.safeAreaRegions = []
+            let size = PreferencesWindowController.windowSize
             let win = NSWindow(
                 contentRect: NSRect(origin: .zero, size: size),
                 styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
@@ -111,7 +117,7 @@ final class VisualSnapshotTests: XCTestCase {
             win.titlebarAppearsTransparent = true
             win.contentViewController = hosting
             win.setContentSize(size)
-            win.appearance = NSAppearance(named: .aqua)
+            win.appearance = NSAppearance(named: appearanceName)
             win.contentView?.layoutSubtreeIfNeeded()
 
             let view = try XCTUnwrap(win.contentView)

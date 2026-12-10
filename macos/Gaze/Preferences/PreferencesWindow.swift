@@ -7,6 +7,8 @@ final class PreferencesWindowController {
     private var window: NSWindow?
     private let store: SettingsStore
 
+    nonisolated static let windowSize = NSSize(width: 620, height: 440)
+
     init(store: SettingsStore) {
         self.store = store
     }
@@ -18,8 +20,9 @@ final class PreferencesWindowController {
             return
         }
 
+        let size = Self.windowSize
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 396),
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -31,20 +34,11 @@ final class PreferencesWindowController {
         win.isReleasedWhenClosed = false
         win.backgroundColor = GazeTheme.windowBgNS
 
-        let rootView = PreferencesRootView(store: store) { [weak win] targetHeight in
-            guard let win else { return }
-            let clamped = max(280, min(560, ceil(targetHeight)))
-            let current = win.contentLayoutRect.height
-            guard abs(current - clamped) >= 2 else { return }
-            var frame = win.frame
-            let delta = clamped - win.contentRect(forFrameRect: frame).height
-            frame.origin.y -= delta
-            frame.size.height += delta
-            win.setFrame(frame, display: true, animate: true)
-        }
+        let rootView = PreferencesRootView(store: store)
         let hosting = NSHostingController(rootView: rootView)
+        hosting.safeAreaRegions = []
         win.contentViewController = hosting
-        win.setContentSize(NSSize(width: 480, height: 396))
+        win.setContentSize(size)
         win.center()
         self.window = win
 
@@ -55,9 +49,10 @@ final class PreferencesWindowController {
 
 enum PrefTab: String, CaseIterable, Identifiable {
     case general = "General"
-    case hotkeys = "Hotkeys"
+    case hotkeys = "Shortcuts"
     case editor = "Annotation"
     case permissions = "Permissions"
+    case about = "About"
 
     var id: String { rawValue }
 
@@ -67,46 +62,162 @@ enum PrefTab: String, CaseIterable, Identifiable {
         case .hotkeys: return .keyboard
         case .editor: return .sliders
         case .permissions: return .shieldCheck
+        case .about: return .info
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: return "Storage location, export format, and capture behavior"
+        case .hotkeys: return "Global shortcuts work across all Spaces and full-screen apps"
+        case .editor: return "Default color, stroke weight, and typography for new captures"
+        case .permissions: return "macOS privacy access required for screen capture"
+        case .about: return "Fast, native macOS screenshot and annotation tool"
+        }
+    }
+
+    /// Subtle macOS-native squircle icon badge tint (Shottr / Sequoia craft palette).
+    var badgeColor: Color {
+        switch self {
+        case .general: return Color(red: 0.28, green: 0.45, blue: 0.90)
+        case .hotkeys: return Color(red: 0.86, green: 0.50, blue: 0.12)
+        case .editor: return Color(red: 0.87, green: 0.28, blue: 0.37)
+        case .permissions: return Color(red: 0.16, green: 0.64, blue: 0.42)
+        case .about: return Color(red: 0.42, green: 0.43, blue: 0.48)
         }
     }
 
     var preferredHeight: CGFloat {
-        switch self {
-        case .general: return 434
-        case .hotkeys: return 336
-        case .editor: return 422
-        case .permissions: return 316
-        }
+        PreferencesWindowController.windowSize.height
     }
 }
 
 struct PreferencesRootView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var store: SettingsStore
-    var onPreferredHeightChange: ((CGFloat) -> Void)?
 
     @State private var selectedTab: PrefTab
     @State private var hasScreenRecording = PermissionsManager.hasScreenRecording
     @State private var hasAccessibility = PermissionsManager.hasAccessibility
+    @State private var previewDarkCanvasOverride: Bool?
+    @State private var confirmResetAll = false
 
     init(
         store: SettingsStore,
-        initialTab: PrefTab = .general,
-        onPreferredHeightChange: ((CGFloat) -> Void)? = nil
+        initialTab: PrefTab = .general
     ) {
         self.store = store
         self._selectedTab = State(initialValue: initialTab)
-        self.onPreferredHeightChange = onPreferredHeightChange
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            unifiedHeader
+        HStack(spacing: 0) {
+            sidebar
 
             Rectangle()
                 .fill(GazeTheme.borderSubtle)
-                .frame(height: 1)
+                .frame(width: 1)
 
-            // Content Surface
+            detailPane
+        }
+        .frame(
+            width: PreferencesWindowController.windowSize.width,
+            height: PreferencesWindowController.windowSize.height
+        )
+        .background(GazeTheme.windowBg)
+        .ignoresSafeArea()
+        .onChange(of: selectedTab) { _, tab in
+            confirmResetAll = false
+            if tab == .permissions {
+                refreshPermissions()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshPermissions()
+        }
+    }
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.1"
+    }
+
+    private func refreshPermissions() {
+        hasScreenRecording = PermissionsManager.hasScreenRecording
+        hasAccessibility = PermissionsManager.hasAccessibility
+    }
+
+    // MARK: - Frosted macOS Sidebar
+
+    private var sidebar: some View {
+        ZStack {
+            SidebarVibrancyView()
+            GazeTheme.sidebarBg
+
+            VStack(alignment: .leading, spacing: 0) {
+                // Breathing room for macOS traffic lights (× - +)
+                Color.clear
+                    .frame(height: 40)
+
+                VStack(spacing: 2.5) {
+                    ForEach(PrefTab.allCases) { tab in
+                        SidebarNavItem(
+                            tab: tab,
+                            isSelected: selectedTab == tab
+                        ) {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                selectedTab = tab
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+
+                Spacer()
+
+                Rectangle()
+                    .fill(GazeTheme.borderSubtle)
+                    .frame(height: 1)
+                    .padding(.horizontal, 12)
+
+                // Quiet brand lockup at sidebar footer
+                HStack(spacing: 9) {
+                    GazeMiniMark(size: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Gaze")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(GazeTheme.inkPrimary)
+                        Text("v\(appVersion)")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(GazeTheme.inkTertiary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+        }
+        .frame(width: 178)
+    }
+
+    // MARK: - Detail Pane
+
+    private var detailPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Clean page header
+            VStack(alignment: .leading, spacing: 3) {
+                Text(selectedTab == .about ? "About Gaze" : selectedTab.rawValue)
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .tracking(-0.2)
+                    .foregroundStyle(GazeTheme.inkPrimary)
+                Text(selectedTab.subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(GazeTheme.inkSecondary)
+            }
+            .padding(.top, 22)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
+
+            // Tab body
             Group {
                 switch selectedTab {
                 case .general:
@@ -117,148 +228,119 @@ struct PreferencesRootView: View {
                     editorSection
                 case .permissions:
                     permissionsSection
+                case .about:
+                    aboutSection
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 18)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(GazeTheme.windowBg)
         }
-        .frame(width: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(GazeTheme.windowBg)
-        .onChange(of: selectedTab) { _, tab in
-            onPreferredHeightChange?(tab.preferredHeight)
-            if tab == .permissions {
-                refreshPermissions()
-            }
-        }
-        .onAppear {
-            onPreferredHeightChange?(selectedTab.preferredHeight)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshPermissions()
-        }
-    }
-
-    private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.4.0"
-    }
-
-    private func refreshPermissions() {
-        hasScreenRecording = PermissionsManager.hasScreenRecording
-        hasAccessibility = PermissionsManager.hasAccessibility
-    }
-
-    // MARK: - Unified macOS Top Icon-Tab Header
-
-    private var unifiedHeader: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Text("Preferences")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(GazeTheme.inkPrimary)
-
-                HStack {
-                    Spacer()
-                    Text("v\(appVersion)")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(GazeTheme.inkTertiary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(
-                            Capsule()
-                                .fill(GazeTheme.controlBg.opacity(0.85))
-                        )
-                }
-                .padding(.trailing, 14)
-            }
-            .padding(.top, 9)
-
-            HStack(spacing: 4) {
-                ForEach(PrefTab.allCases) { tab in
-                    TopTabButton(
-                        title: tab.rawValue,
-                        icon: tab.icon,
-                        isSelected: selectedTab == tab
-                    ) {
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            selectedTab = tab
-                        }
-                    }
-                }
-            }
-            .padding(.bottom, 10)
-        }
-        .frame(maxWidth: .infinity)
-        .background(GazeTheme.headerBg)
     }
 
     // MARK: - General Tab
 
     private var generalSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SettingsCard {
-                VStack(spacing: 0) {
-                    // Screenshots Folder row
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Screenshots Folder")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Text(abbreviatedPath(store.settings.screenshotsFolder))
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(GazeTheme.inkSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer(minLength: 8)
-                        HStack(spacing: 6) {
-                            SubtleActionButton(title: "Choose…") {
-                                chooseFolder()
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel("Storage & Export")
+
+                SettingsCard {
+                    VStack(spacing: 0) {
+                        // Screenshots Folder
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 8) {
+                                Text("Screenshots Folder")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(GazeTheme.inkPrimary)
+                                Spacer()
+                                SubtleActionButton(title: "Change…") {
+                                    chooseFolder()
+                                }
                             }
-                            SubtleIconButton(icon: .folderOpen, tooltip: "Reveal in Finder") {
+
+                            Button {
                                 let url = store.ensureScreenshotsDirectory()
                                 NSWorkspace.shared.open(url)
+                            } label: {
+                                HStack(spacing: 7) {
+                                    KubaiIconView(name: .folderOpen, size: 12.5, strokeWidth: 1.7)
+                                        .foregroundStyle(GazeTheme.inkSecondary)
+                                    Text(abbreviatedPath(store.settings.screenshotsFolder))
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(GazeTheme.inkSecondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 4)
+                                    Text("Reveal")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(GazeTheme.inkTertiary)
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                        .fill(GazeTheme.controlBg.opacity(0.65))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                        .stroke(GazeTheme.borderSubtle, lineWidth: 0.75)
+                                )
                             }
+                            .buttonStyle(.plain)
+                            .help("Reveal screenshots folder in Finder")
                         }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
 
-                    cardDivider
+                        cardDivider
 
-                    // Save Format row
-                    HStack(spacing: 12) {
-                        Text("Save Format")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        SegmentedFormatControl(selection: $store.settings.saveFormat)
+                        // Save Format
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Save Format")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(GazeTheme.inkPrimary)
+                                Text(store.settings.saveFormat == .png
+                                     ? "Always save lossless PNG files"
+                                     : "Auto-pick PNG or JPEG by image content")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(GazeTheme.inkSecondary)
+                            }
+                            Spacer(minLength: 8)
+                            SegmentedFormatControl(selection: $store.settings.saveFormat)
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9.5)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
             }
 
-            SettingsCard {
-                VStack(spacing: 0) {
-                    toggleRow(
-                        title: "Downscale Retina to 1×",
-                        subtitle: "Export logical 1× pixels instead of 2× Retina",
-                        isOn: $store.settings.resizeRetina1x
-                    )
-                    cardDivider
-                    toggleRow(
-                        title: "Copy to clipboard on save",
-                        subtitle: "Also place the image on the clipboard when saving",
-                        isOn: $store.settings.copyAfterSave
-                    )
-                    cardDivider
-                    toggleRow(
-                        title: "Sound feedback",
-                        subtitle: "Play a subtle cue after copy, save, or pin",
-                        isOn: $store.settings.playSound
-                    )
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel("Behavior")
+
+                SettingsCard {
+                    VStack(spacing: 0) {
+                        toggleRow(
+                            title: "Downscale Retina to 1×",
+                            subtitle: "Export logical 1× pixels instead of 2× Retina",
+                            isOn: $store.settings.resizeRetina1x
+                        )
+                        cardDivider
+                        toggleRow(
+                            title: "Copy to clipboard on save",
+                            subtitle: "Also place the image on the clipboard when saving",
+                            isOn: $store.settings.copyAfterSave
+                        )
+                        cardDivider
+                        toggleRow(
+                            title: "Sound feedback",
+                            subtitle: "Play a subtle cue after copy, save, or pin",
+                            isOn: $store.settings.playSound
+                        )
+                    }
                 }
             }
         }
@@ -266,7 +348,7 @@ struct PreferencesRootView: View {
 
     private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(GazeTheme.inkPrimary)
@@ -281,47 +363,75 @@ struct PreferencesRootView: View {
                 .controlSize(.small)
                 .tint(GazeTheme.accent)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 9)
     }
 
-    // MARK: - Hotkeys Tab
+    // MARK: - Shortcuts Tab
 
     private var hotkeysSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsCard {
-                VStack(spacing: 0) {
-                    hotkeyRow(
-                        title: "Capture Area & Annotate",
-                        subtitle: "Snap windows or drag to select region",
-                        shortcut: $store.settings.hotkeys.captureArea
-                    )
-                    cardDivider
-                    hotkeyRow(
-                        title: "Capture Fullscreen",
-                        subtitle: "Freeze active display immediately",
-                        shortcut: $store.settings.hotkeys.captureFullscreen
-                    )
-                    cardDivider
-                    hotkeyRow(
-                        title: "Pin Clipboard Image",
-                        subtitle: "Float the current clipboard image on screen",
-                        shortcut: $store.settings.hotkeys.openClipboard
-                    )
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel("Global Hotkeys")
+
+                SettingsCard {
+                    VStack(spacing: 0) {
+                        hotkeyRow(
+                            icon: .crop,
+                            title: "Capture Area & Annotate",
+                            subtitle: "Snap windows or drag to select region",
+                            shortcut: $store.settings.hotkeys.captureArea
+                        )
+                        cardDivider
+                        hotkeyRow(
+                            icon: .monitor,
+                            title: "Capture Fullscreen",
+                            subtitle: "Freeze active display immediately",
+                            shortcut: $store.settings.hotkeys.captureFullscreen
+                        )
+                        cardDivider
+                        hotkeyRow(
+                            icon: .pin,
+                            title: "Pin Clipboard Image",
+                            subtitle: "Float clipboard image on screen",
+                            shortcut: $store.settings.hotkeys.openClipboard
+                        )
+                    }
                 }
             }
 
-            Text("Click a shortcut to record. Esc cancels · Delete clears.")
-                .font(.system(size: 11))
-                .foregroundStyle(GazeTheme.inkTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
+            HStack(spacing: 8) {
+                Text("Click a field to record · Esc cancels · Delete clears")
+                    .font(.system(size: 11))
+                    .foregroundStyle(GazeTheme.inkTertiary)
+                Spacer()
+                Button("Reset Defaults") {
+                    store.settings.hotkeys = HotkeyConfig()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(GazeTheme.accent)
+            }
+            .padding(.horizontal, 4)
         }
     }
 
-    private func hotkeyRow(title: String, subtitle: String, shortcut: Binding<String>) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+    private func hotkeyRow(
+        icon: KubaiIconName,
+        title: String,
+        subtitle: String,
+        shortcut: Binding<String>
+    ) -> some View {
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(GazeTheme.controlBg.opacity(0.85))
+                    .frame(width: 28, height: 28)
+                KubaiIconView(name: icon, size: 14, strokeWidth: 1.7)
+                    .foregroundStyle(GazeTheme.inkSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(GazeTheme.inkPrimary)
@@ -329,140 +439,174 @@ struct PreferencesRootView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(GazeTheme.inkSecondary)
             }
-            Spacer()
+            Spacer(minLength: 8)
             HotkeyRecorderControl(shortcut: shortcut)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10.5)
     }
 
     // MARK: - Annotation Tab
 
     private var editorSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Live miniature preview of chosen default style
+            // Live miniature studio preview
             AnnotationStylePreviewCard(
                 colorHex: store.settings.editor.defaultColorHex,
                 strokeWidth: store.settings.editor.strokeWidth,
-                fontSize: store.settings.editor.fontSize
+                fontSize: store.settings.editor.fontSize,
+                darkCanvas: Binding(
+                    get: { previewDarkCanvasOverride ?? (colorScheme == .dark) },
+                    set: { previewDarkCanvasOverride = $0 }
+                )
             )
 
-            SettingsCard {
-                VStack(spacing: 0) {
-                    // Default Color
-                    HStack(spacing: 10) {
-                        Text("Default Color")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        HStack(spacing: 7) {
-                            ForEach(AnnotationColor.palette, id: \.hex) { swatch in
-                                let isSelected = store.settings.editor.defaultColorHex
-                                    .caseInsensitiveCompare(swatch.hex) == .orderedSame
-                                Button {
-                                    store.settings.editor.defaultColorHex = swatch.hex
-                                } label: {
-                                    ZStack {
-                                        if isSelected {
-                                            Circle()
-                                                .stroke(GazeTheme.inkPrimary.opacity(0.75), lineWidth: 1.5)
-                                                .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel("Default Style")
+
+                SettingsCard {
+                    VStack(spacing: 0) {
+                        // Default Color
+                        HStack(spacing: 10) {
+                            Text("Accent Color")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(GazeTheme.inkPrimary)
+                            Spacer()
+                            HStack(spacing: 6) {
+                                ForEach(AnnotationColor.palette, id: \.hex) { swatch in
+                                    let isSelected = store.settings.editor.defaultColorHex
+                                        .caseInsensitiveCompare(swatch.hex) == .orderedSame
+                                    let isWhite = swatch.hex.caseInsensitiveCompare("#FFFFFF") == .orderedSame
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.14)) {
+                                            store.settings.editor.defaultColorHex = swatch.hex
                                         }
-                                        Circle()
-                                            .fill(Color(nsColor: swatch.nsColor))
-                                            .frame(width: 16, height: 16)
-                                            .overlay(
+                                    } label: {
+                                        ZStack {
+                                            if isSelected {
                                                 Circle()
-                                                    .stroke(Color.black.opacity(0.16), lineWidth: 0.75)
+                                                    .stroke(
+                                                        isWhite ? GazeTheme.inkPrimary.opacity(0.6) : Color(nsColor: swatch.nsColor),
+                                                        lineWidth: 1.75
+                                                    )
+                                                    .frame(width: 22, height: 22)
+                                            }
+                                            Circle()
+                                                .fill(Color(nsColor: swatch.nsColor))
+                                                .frame(width: 15.5, height: 15.5)
+                                                .overlay(
+                                                    Circle()
+                                                        .stroke(Color.black.opacity(isWhite ? 0.22 : 0.14), lineWidth: 0.75)
+                                                )
+                                        }
+                                        .frame(width: 22, height: 22)
+                                        .contentShape(Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(swatch.name)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+
+                        cardDivider
+
+                        // Default Stroke Width
+                        HStack(spacing: 10) {
+                            Text("Stroke Width")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(GazeTheme.inkPrimary)
+                            Spacer()
+                            HStack(spacing: 4) {
+                                ForEach([2.0, 3.0, 5.0, 8.0], id: \.self) { w in
+                                    let active = abs(store.settings.editor.strokeWidth - w) < 0.5
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.12)) {
+                                            store.settings.editor.strokeWidth = w
+                                        }
+                                    } label: {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(active ? GazeTheme.cardBg : Color.clear)
+                                                .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 1.5, x: 0, y: 0.5)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                        .stroke(active ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
+                                                )
+                                                .frame(width: 30, height: 24)
+                                            Capsule()
+                                                .fill(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary.opacity(0.75))
+                                                .frame(width: 14, height: min(7.5, max(2.0, w * 0.85)))
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("\(Int(w)) px")
+                                }
+                            }
+                            .padding(2.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(GazeTheme.controlBg)
+                            )
+
+                            Text("\(Int(store.settings.editor.strokeWidth)) px")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(GazeTheme.inkSecondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
+
+                        cardDivider
+
+                        // Default Font Size
+                        HStack(spacing: 10) {
+                            Text("Font Size")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(GazeTheme.inkPrimary)
+                            Spacer()
+                            HStack(spacing: 4) {
+                                ForEach([(label: "S", size: 13.0), (label: "M", size: 16.0), (label: "L", size: 22.0), (label: "XL", size: 30.0)], id: \.size) { item in
+                                    let active = abs(store.settings.editor.fontSize - item.size) < 1.0
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.12)) {
+                                            store.settings.editor.fontSize = item.size
+                                        }
+                                    } label: {
+                                        Text(item.label)
+                                            .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                            .foregroundStyle(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
+                                            .frame(width: 30, height: 24)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .fill(active ? GazeTheme.cardBg : Color.clear)
+                                                    .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 1.5, x: 0, y: 0.5)
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .stroke(active ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
                                             )
                                     }
-                                    .frame(width: 22, height: 22)
-                                    .contentShape(Circle())
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
-                                .help(swatch.name)
                             }
+                            .padding(2.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(GazeTheme.controlBg)
+                            )
+
+                            Text("\(Int(store.settings.editor.fontSize)) pt")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(GazeTheme.inkSecondary)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(width: 40, alignment: .trailing)
                         }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-
-                    cardDivider
-
-                    // Default Stroke Width
-                    HStack(spacing: 12) {
-                        Text("Stroke Width")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        HStack(spacing: 6) {
-                            ForEach([2.0, 3.0, 5.0, 8.0], id: \.self) { w in
-                                let active = abs(store.settings.editor.strokeWidth - w) < 0.5
-                                Button {
-                                    store.settings.editor.strokeWidth = w
-                                } label: {
-                                    ZStack {
-                                        Circle()
-                                            .fill(active ? GazeTheme.accent.opacity(0.12) : GazeTheme.controlBg.opacity(0.7))
-                                            .overlay(
-                                                Circle()
-                                                    .stroke(active ? GazeTheme.accent.opacity(0.32) : Color.clear, lineWidth: 1)
-                                            )
-                                            .frame(width: 26, height: 26)
-                                        Circle()
-                                            .fill(active ? GazeTheme.accentStrong : GazeTheme.inkPrimary.opacity(0.72))
-                                            .frame(width: min(12, max(4.5, w + 2.5)), height: min(12, max(4.5, w + 2.5)))
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .help("\(Int(w)) px")
-                            }
-                        }
-                        Text("\(Int(store.settings.editor.strokeWidth)) px")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(GazeTheme.inkSecondary)
-                            .frame(width: 34, alignment: .trailing)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-
-                    cardDivider
-
-                    // Default Font Size
-                    HStack(spacing: 12) {
-                        Text("Font Size")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Spacer()
-                        HStack(spacing: 4) {
-                            ForEach([(label: "S", size: 13.0), (label: "M", size: 16.0), (label: "L", size: 22.0), (label: "XL", size: 30.0)], id: \.size) { item in
-                                let active = abs(store.settings.editor.fontSize - item.size) < 1.0
-                                Button {
-                                    store.settings.editor.fontSize = item.size
-                                } label: {
-                                    Text(item.label)
-                                        .font(.system(size: 11, weight: active ? .semibold : .medium))
-                                        .foregroundStyle(active ? GazeTheme.accentStrong : GazeTheme.inkSecondary)
-                                        .frame(width: 30, height: 24)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .fill(active ? GazeTheme.accent.opacity(0.12) : GazeTheme.controlBg.opacity(0.7))
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .stroke(active ? GazeTheme.accent.opacity(0.32) : Color.clear, lineWidth: 1)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        Text("\(Int(store.settings.editor.fontSize)) pt")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(GazeTheme.inkSecondary)
-                            .frame(width: 34, alignment: .trailing)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
             }
         }
@@ -472,26 +616,30 @@ struct PreferencesRootView: View {
 
     private var permissionsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsCard {
-                VStack(spacing: 0) {
-                    permissionRow(
-                        title: "Screen Recording",
-                        subtitle: "Required by ScreenCaptureKit to capture pixels and snap windows.",
-                        granted: hasScreenRecording,
-                        isOptional: false
-                    ) {
-                        PermissionsManager.openScreenRecordingSettings()
-                    }
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel("System Access")
 
-                    cardDivider
+                SettingsCard {
+                    VStack(spacing: 0) {
+                        permissionRow(
+                            title: "Screen Recording",
+                            subtitle: "Required by ScreenCaptureKit to capture pixels and snap windows.",
+                            granted: hasScreenRecording,
+                            isOptional: false
+                        ) {
+                            PermissionsManager.openScreenRecordingSettings()
+                        }
 
-                    permissionRow(
-                        title: "Accessibility",
-                        subtitle: "Optional — reserved for upcoming scrolling capture auto-scroll.",
-                        granted: hasAccessibility,
-                        isOptional: true
-                    ) {
-                        PermissionsManager.openAccessibilitySettings()
+                        cardDivider
+
+                        permissionRow(
+                            title: "Accessibility",
+                            subtitle: "Optional — reserved for upcoming scrolling capture auto-scroll.",
+                            granted: hasAccessibility,
+                            isOptional: true
+                        ) {
+                            PermissionsManager.openAccessibilitySettings()
+                        }
                     }
                 }
             }
@@ -519,28 +667,32 @@ struct PreferencesRootView: View {
         isOptional: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 12) {
+        let tone: Color = granted
+            ? GazeTheme.statusGranted
+            : (isOptional ? GazeTheme.inkSecondary : GazeTheme.statusPending)
+
+        return HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill((granted ? GazeTheme.statusGranted : (isOptional ? GazeTheme.inkTertiary : GazeTheme.statusPending)).opacity(0.12))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(tone.opacity(0.12))
                     .frame(width: 32, height: 32)
-                KubaiIconView(name: granted ? .shieldCheck : .shieldAlert, size: 16)
-                    .foregroundStyle(granted ? GazeTheme.statusGranted : (isOptional ? GazeTheme.inkSecondary : GazeTheme.statusPending))
+                KubaiIconView(name: granted ? .shieldCheck : .shieldAlert, size: 16, strokeWidth: 1.75)
+                    .foregroundStyle(tone)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(GazeTheme.inkPrimary)
                     Text(granted ? "Granted" : (isOptional ? "Optional" : "Required"))
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(granted ? GazeTheme.statusGranted : (isOptional ? GazeTheme.inkSecondary : GazeTheme.statusPending))
-                        .padding(.horizontal, 6)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tone)
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 1.5)
                         .background(
                             Capsule()
-                                .fill((granted ? GazeTheme.statusGranted : (isOptional ? GazeTheme.inkTertiary : GazeTheme.statusPending)).opacity(0.12))
+                                .fill(tone.opacity(0.12))
                         )
                 }
                 Text(subtitle)
@@ -555,8 +707,103 @@ struct PreferencesRootView: View {
                 SubtleActionButton(title: "Open Settings", action: action)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 13)
         .padding(.vertical, 12)
+    }
+
+    // MARK: - About Tab
+
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsCard {
+                HStack(spacing: 14) {
+                    GazeMiniMark(size: 46)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text("Gaze")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(GazeTheme.inkPrimary)
+                            Text("v\(appVersion)")
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(GazeTheme.inkSecondary)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 2)
+                                .background(
+                                    Capsule()
+                                        .fill(GazeTheme.controlBg)
+                                )
+                        }
+                        Text("Built with Swift, AppKit & ScreenCaptureKit for macOS 14+.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(GazeTheme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 14)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                SectionLabel("Configuration")
+
+                SettingsCard {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Settings File")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(GazeTheme.inkPrimary)
+                                Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(GazeTheme.inkSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            SubtleActionButton(title: "Reveal") {
+                                let url = SettingsStore.defaultFileURL
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                            }
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+
+                        cardDivider
+
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Reset Preferences")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(GazeTheme.inkPrimary)
+                                Text("Restore all settings and shortcuts to defaults")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(GazeTheme.inkSecondary)
+                            }
+                            Spacer(minLength: 8)
+                            if confirmResetAll {
+                                HStack(spacing: 6) {
+                                    SubtleActionButton(title: "Cancel") {
+                                        confirmResetAll = false
+                                    }
+                                    DestructiveActionButton(title: "Confirm Reset") {
+                                        store.settings = AppSettings()
+                                        confirmResetAll = false
+                                    }
+                                }
+                            } else {
+                                SubtleActionButton(title: "Reset…") {
+                                    confirmResetAll = true
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -565,7 +812,7 @@ struct PreferencesRootView: View {
         Rectangle()
             .fill(GazeTheme.borderSubtle)
             .frame(height: 1)
-            .padding(.leading, 14)
+            .padding(.leading, 13)
     }
 
     private func abbreviatedPath(_ path: String) -> String {
@@ -587,7 +834,126 @@ struct PreferencesRootView: View {
     }
 }
 
+// MARK: - Sidebar Vibrancy & Navigation Components
+
+private struct SidebarVibrancyView: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+private struct SidebarNavItem: View {
+    let tab: PrefTab
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .fill(
+                            isSelected
+                                ? LinearGradient(
+                                    colors: [tab.badgeColor.opacity(0.95), tab.badgeColor],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                : LinearGradient(
+                                    colors: [tab.badgeColor.opacity(0.14), tab.badgeColor.opacity(0.14)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? Color.white.opacity(0.24) : tab.badgeColor.opacity(0.18),
+                                    lineWidth: 0.5
+                                )
+                        )
+                        .frame(width: 21, height: 21)
+
+                    KubaiIconView(name: tab.icon, size: 11.5, strokeWidth: isSelected ? 1.9 : 1.7)
+                        .foregroundStyle(isSelected ? Color.white : tab.badgeColor)
+                }
+
+                Text(tab.rawValue)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
+
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 33)
+            .background(
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? GazeTheme.sidebarSelection
+                            : (isHovered ? Color(nsColor: GazeTheme.hoverFillNS) : Color.clear)
+                    )
+                    .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, x: 0, y: 0.8)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .stroke(isSelected ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct GazeMiniMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        let radius = size * 0.24
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.14, green: 0.15, blue: 0.18), Color(red: 0.08, green: 0.09, blue: 0.11)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+                )
+                .shadow(color: Color.black.opacity(0.16), radius: 3, x: 0, y: 1.5)
+
+            KubaiIconView(name: .aperture, size: size * 0.56, strokeWidth: 1.75)
+                .foregroundStyle(Color.white.opacity(0.95))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 // MARK: - Reusable Crafted Subcomponents
+
+private struct SectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 10.5, weight: .semibold))
+            .tracking(0.55)
+            .foregroundStyle(GazeTheme.inkTertiary)
+            .padding(.leading, 4)
+    }
+}
 
 private struct SettingsCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
@@ -595,11 +961,11 @@ private struct SettingsCard<Content: View>: View {
     var body: some View {
         content()
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(GazeTheme.cardBg)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
                             colors: [GazeTheme.innerHighlight, .clear],
@@ -610,53 +976,10 @@ private struct SettingsCard<Content: View>: View {
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(GazeTheme.borderSubtle, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(GazeTheme.borderSubtle, lineWidth: 0.85)
             )
-            .shadow(color: Color.black.opacity(0.035), radius: 3, x: 0, y: 1)
-    }
-}
-
-private struct TopTabButton: View {
-    let title: String
-    let icon: KubaiIconName
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                KubaiIconView(name: icon, size: 16.5, strokeWidth: isSelected ? 1.85 : 1.6)
-                Text(title)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-            }
-            .foregroundStyle(isSelected ? GazeTheme.inkPrimary : (isHovered ? GazeTheme.inkPrimary.opacity(0.85) : GazeTheme.inkSecondary))
-            .frame(width: 78, height: 46)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? GazeTheme.cardBg : (isHovered ? Color(nsColor: GazeTheme.hoverFillNS) : Color.clear))
-                    .shadow(color: isSelected ? Color.black.opacity(0.07) : .clear, radius: 2.5, x: 0, y: 1)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [isSelected ? GazeTheme.innerHighlight : .clear, .clear],
-                            startPoint: .top,
-                            endPoint: .center
-                        ),
-                        lineWidth: 0.5
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+            .shadow(color: Color.black.opacity(0.03), radius: 2.5, x: 0, y: 1)
     }
 }
 
@@ -671,7 +994,7 @@ private struct SubtleActionButton: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(GazeTheme.inkPrimary)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4.5)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(isHovered ? GazeTheme.controlBg : GazeTheme.cardBg)
@@ -687,34 +1010,37 @@ private struct SubtleActionButton: View {
     }
 }
 
-private struct SubtleIconButton: View {
-    let icon: KubaiIconName
-    let tooltip: String
+private struct DestructiveActionButton: View {
+    let title: String
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            KubaiIconView(name: icon, size: 13.5)
-                .foregroundStyle(isHovered ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
-                .frame(width: 26, height: 25)
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isHovered ? GazeTheme.controlBg : GazeTheme.cardBg)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(GazeTheme.borderStrong, lineWidth: 0.75)
+                        .fill(GazeTheme.destructive.opacity(isHovered ? 0.9 : 1.0))
                 )
         }
         .buttonStyle(.plain)
-        .help(tooltip)
         .onHover { isHovered = $0 }
     }
 }
 
 private struct SegmentedFormatControl: View {
     @Binding var selection: SaveFormat
+
+    private func shortLabel(for format: SaveFormat) -> String {
+        switch format {
+        case .png: return "PNG"
+        case .auto: return "Auto"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -725,21 +1051,27 @@ private struct SegmentedFormatControl: View {
                         selection = fmt
                     }
                 } label: {
-                    Text(fmt.displayName)
-                        .font(.system(size: 11, weight: active ? .semibold : .medium))
+                    Text(shortLabel(for: fmt))
+                        .font(.system(size: 11.5, weight: active ? .semibold : .medium))
                         .foregroundStyle(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
-                        .padding(.horizontal, 11)
+                        .frame(minWidth: 48)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                                 .fill(active ? GazeTheme.cardBg : Color.clear)
-                                .shadow(color: active ? Color.black.opacity(0.06) : .clear, radius: 1.5, x: 0, y: 0.5)
+                                .shadow(color: active ? Color.black.opacity(0.07) : .clear, radius: 1.5, x: 0, y: 0.5)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .stroke(active ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.5)
                         )
                 }
                 .buttonStyle(.plain)
+                .help(fmt.displayName)
             }
         }
-        .padding(3)
+        .padding(2.5)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(GazeTheme.controlBg)
@@ -747,20 +1079,29 @@ private struct SegmentedFormatControl: View {
     }
 }
 
-/// Live miniature canvas showing the selected annotation color, stroke width, and font size.
+/// Live miniature studio canvas showing the selected annotation color, stroke width, and font size.
 private struct AnnotationStylePreviewCard: View {
     let colorHex: String
     let strokeWidth: CGFloat
     let fontSize: CGFloat
+    @Binding var darkCanvas: Bool
 
     private var strokeColor: Color {
         Color(nsColor: NSColor(hex: colorHex) ?? .systemRed)
     }
 
+    private var canvasBg: Color {
+        darkCanvas ? Color(red: 0.12, green: 0.125, blue: 0.14) : Color(red: 0.995, green: 0.995, blue: 1.0)
+    }
+
+    private var dotColor: Color {
+        darkCanvas ? Color.white.opacity(0.11) : Color.black.opacity(0.10)
+    }
+
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(GazeTheme.cardBg)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(canvasBg)
 
             // Subtle architectural dot grid
             Canvas { ctx, size in
@@ -770,22 +1111,60 @@ private struct AnnotationStylePreviewCard: View {
                     var x: CGFloat = step
                     while x < size.width {
                         ctx.fill(
-                            Path(ellipseIn: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)),
-                            with: .color(GazeTheme.inkTertiary.opacity(0.24))
+                            Path(ellipseIn: CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4)),
+                            with: .color(dotColor)
                         )
                         x += step
                     }
                     y += step
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
+            // Top chrome strip: subtle window dots + Light/Dark backdrop toggle
+            VStack {
+                HStack {
+                    HStack(spacing: 4.5) {
+                        Circle().fill(Color.red.opacity(0.45)).frame(width: 6.5, height: 6.5)
+                        Circle().fill(Color.yellow.opacity(0.5)).frame(width: 6.5, height: 6.5)
+                        Circle().fill(Color.green.opacity(0.45)).frame(width: 6.5, height: 6.5)
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            darkCanvas.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(darkCanvas ? Color.white.opacity(0.8) : Color.black.opacity(0.55))
+                                .frame(width: 6, height: 6)
+                            Text(darkCanvas ? "Dark Canvas" : "Light Canvas")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(darkCanvas ? Color.white.opacity(0.65) : GazeTheme.inkTertiary)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule()
+                                .fill(darkCanvas ? Color.white.opacity(0.08) : GazeTheme.controlBg.opacity(0.8))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Toggle preview canvas background")
+                }
+                .padding(.horizontal, 11)
+                .padding(.top, 8)
+                Spacer()
+            }
+
+            // Live sample annotations
             HStack(spacing: 22) {
                 // Sample rounded rect + step badge
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .stroke(strokeColor, lineWidth: strokeWidth)
-                        .frame(width: 74, height: 42)
+                        .frame(width: 68, height: 38)
                     ZStack {
                         Circle()
                             .fill(strokeColor)
@@ -815,27 +1194,28 @@ private struct AnnotationStylePreviewCard: View {
                     head.addLine(to: CGPoint(x: end.x - headLen * cos(angle + .pi / 6), y: end.y - headLen * sin(angle + .pi / 6)))
                     ctx.stroke(head, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
                 }
-                .frame(width: 68, height: 40)
+                .frame(width: 64, height: 38)
 
                 // Sample text
                 Text("Gaze")
                     .font(.system(size: min(26, fontSize), weight: .semibold))
                     .foregroundStyle(strokeColor)
                     .shadow(
-                        color: colorHex.caseInsensitiveCompare("#FFFFFF") == .orderedSame ? Color.black.opacity(0.35) : .clear,
+                        color: colorHex.caseInsensitiveCompare("#FFFFFF") == .orderedSame && !darkCanvas ? Color.black.opacity(0.35) : .clear,
                         radius: 2,
                         x: 0,
                         y: 1
                     )
             }
+            .padding(.top, 14)
             .padding(.horizontal, 18)
         }
-        .frame(height: 80)
+        .frame(height: 100)
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [GazeTheme.innerHighlight, .clear],
+                        colors: [darkCanvas ? Color.white.opacity(0.1) : GazeTheme.innerHighlight, .clear],
                         startPoint: .top,
                         endPoint: .center
                     ),
@@ -843,10 +1223,10 @@ private struct AnnotationStylePreviewCard: View {
                 )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(GazeTheme.borderSubtle, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(GazeTheme.borderSubtle, lineWidth: 0.85)
         )
-        .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(0.03), radius: 2.5, x: 0, y: 1)
     }
 }
 
@@ -859,6 +1239,23 @@ private struct HotkeyRecorderControl: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            if !shortcut.isEmpty && !isRecording && isHovered {
+                Button {
+                    shortcut = ""
+                } label: {
+                    KubaiIconView(name: .close, size: 10.5, strokeWidth: 2)
+                        .foregroundStyle(GazeTheme.inkTertiary)
+                        .frame(width: 18, height: 18)
+                        .background(
+                            Circle()
+                                .fill(GazeTheme.controlBg)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Clear shortcut")
+                .transition(.opacity)
+            }
+
             Button {
                 if isRecording {
                     stopRecording()
@@ -866,60 +1263,62 @@ private struct HotkeyRecorderControl: View {
                     startRecording()
                 }
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 3.5) {
                     if isRecording {
-                        Text("Press shortcut…")
+                        Circle()
+                            .fill(GazeTheme.accent)
+                            .frame(width: 5.5, height: 5.5)
+                        Text("Press keys…")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(GazeTheme.accentStrong)
                     } else if shortcut.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("Not Set")
-                            .font(.system(size: 11))
+                        Text("Record")
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(GazeTheme.inkTertiary)
                     } else {
                         ForEach(Self.displayTokens(for: shortcut), id: \.self) { token in
                             Text(token)
-                                .font(.system(size: 11, weight: .medium, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
                                 .foregroundStyle(GazeTheme.inkPrimary)
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 2)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .padding(.horizontal, 4)
                                 .background(
                                     RoundedRectangle(cornerRadius: 4.5, style: .continuous)
                                         .fill(GazeTheme.cardBg)
-                                        .shadow(color: Color.black.opacity(0.06), radius: 0.8, x: 0, y: 0.5)
+                                        .shadow(color: Color.black.opacity(0.09), radius: 0.7, x: 0, y: 0.8)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                        .stroke(GazeTheme.borderSubtle, lineWidth: 0.5)
+                                        .stroke(GazeTheme.borderStrong.opacity(0.7), lineWidth: 0.5)
                                 )
                         }
                     }
                 }
-                .padding(.horizontal, 8)
-                .frame(minWidth: 96, minHeight: 26)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 94, minHeight: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isRecording ? GazeTheme.accent.opacity(0.09) : GazeTheme.controlBg.opacity(isHovered ? 1.0 : 0.78))
+                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        .fill(
+                            isRecording
+                                ? GazeTheme.accent.opacity(0.10)
+                                : GazeTheme.controlBg.opacity(isHovered ? 1.0 : 0.78)
+                        )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(isRecording ? GazeTheme.accent.opacity(0.55) : GazeTheme.borderSubtle, lineWidth: isRecording ? 1.25 : 0.75)
+                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        .stroke(
+                            isRecording ? GazeTheme.accent.opacity(0.65) : GazeTheme.borderSubtle,
+                            lineWidth: isRecording ? 1.25 : 0.75
+                        )
                 )
             }
             .buttonStyle(.plain)
-
-            if !shortcut.isEmpty && !isRecording && isHovered {
-                Button {
-                    shortcut = ""
-                } label: {
-                    KubaiIconView(name: .close, size: 11, strokeWidth: 2)
-                        .foregroundStyle(GazeTheme.inkTertiary)
-                        .frame(width: 18, height: 18)
-                }
-                .buttonStyle(.plain)
-                .help("Clear shortcut")
+        }
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
             }
         }
-        .onHover { isHovered = $0 }
         .onDisappear { stopRecording() }
     }
 

@@ -72,10 +72,22 @@ enum GazeTheme {
         dark: srgb(26, 26, 29)        // #1A1A1D deep graphite
     )
 
-    /// Preferences unified top header
+    /// Preferences unified top header / sidebar tint fallback
     static let headerBgNS = adaptive(
         light: srgb(241, 241, 244),   // #F1F1F4 satin neutral
         dark: srgb(22, 22, 25)        // #161619
+    )
+
+    /// Preferences frosted sidebar base tint
+    static let sidebarBgNS = adaptive(
+        light: srgb(239, 240, 243, 0.78),
+        dark: srgb(30, 30, 34, 0.78)
+    )
+
+    /// Preferences active sidebar item surface
+    static let sidebarSelectionNS = adaptive(
+        light: srgb(255, 255, 255, 0.92),
+        dark: srgb(255, 255, 255, 0.10)
     )
 
     /// Elevated grouped card
@@ -157,6 +169,8 @@ enum GazeTheme {
 
     static var windowBg: Color { Color(nsColor: windowBgNS) }
     static var headerBg: Color { Color(nsColor: headerBgNS) }
+    static var sidebarBg: Color { Color(nsColor: sidebarBgNS) }
+    static var sidebarSelection: Color { Color(nsColor: sidebarSelectionNS) }
     static var cardBg: Color { Color(nsColor: cardBgNS) }
     static var controlBg: Color { Color(nsColor: controlBgNS) }
 
