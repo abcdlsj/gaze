@@ -48,6 +48,11 @@ jobs:
             echo "::error::tag is v$VERSION but src-tauri/tauri.conf.json says $TAURI_VERSION"
             exit 1
           fi
+          CARGO_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml | head -1)"
+          if [[ "$VERSION" != "$CARGO_VERSION" ]]; then
+            echo "::error::tag is v$VERSION but src-tauri/Cargo.toml says $CARGO_VERSION"
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   darwin:
