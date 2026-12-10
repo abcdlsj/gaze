@@ -47,42 +47,44 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return KubaiIcon.image(.aperture, size: 17, strokeWidth: 1.8)
     }
 
+    private static let menuIconSize: CGFloat = 13.5
+
     func rebuildMenu(hotkeys: HotkeyConfig) {
         menu.removeAllItems()
 
         // Group 1: Capture modes
         menu.addItem(makeItem(
-            title: "Capture Area",
+            title: "Area",
             icon: .crop,
             shortcut: hotkeys.captureArea,
             action: #selector(handleCaptureArea)
         ))
         menu.addItem(makeItem(
-            title: "Capture Fullscreen",
+            title: "Fullscreen",
             icon: .monitor,
             shortcut: hotkeys.captureFullscreen,
             action: #selector(handleCaptureFullscreen)
         ))
         menu.addItem(makeItem(
-            title: "Scrolling Capture",
+            title: "Scrolling",
             icon: .scroll,
             shortcut: hotkeys.captureScrolling,
             action: #selector(handleCaptureScrolling)
         ))
         menu.addItem(makeItem(
-            title: "Capture Text (OCR)",
+            title: "OCR",
             icon: .scan,
             shortcut: hotkeys.captureOCR,
             action: #selector(handleCaptureOCR)
         ))
 
         // Timed Capture submenu
-        let timedItem = NSMenuItem(title: "Timed Capture", action: nil, keyEquivalent: "")
-        timedItem.image = KubaiIcon.image(.camera, size: 14.5)
+        let timedItem = NSMenuItem(title: "Timer", action: nil, keyEquivalent: "")
+        timedItem.image = KubaiIcon.image(.camera, size: Self.menuIconSize)
         let timedMenu = NSMenu()
         for seconds in [3, 5, 10] {
             let item = NSMenuItem(
-                title: "In \(seconds) Seconds",
+                title: "\(seconds)s",
                 action: #selector(handleTimedCapture(_:)),
                 keyEquivalent: ""
             )
@@ -97,25 +99,25 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         // Group 2: Clipboard & Recents
         menu.addItem(makeItem(
-            title: "Pin Clipboard Image",
+            title: "Pin Clipboard",
             icon: .pin,
             shortcut: hotkeys.openClipboard,
             action: #selector(handlePinClipboard)
         ))
 
-        let recentItem = NSMenuItem(title: "Recent Captures", action: nil, keyEquivalent: "")
-        recentItem.image = KubaiIcon.image(.eye, size: 14.5)
+        let recentItem = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
+        recentItem.image = KubaiIcon.image(.eye, size: Self.menuIconSize)
         recentSubmenu = NSMenu()
         recentItem.submenu = recentSubmenu
         menu.addItem(recentItem)
 
         let folderItem = NSMenuItem(
-            title: "Open Screenshots Folder",
+            title: "Open Folder",
             action: #selector(handleOpenFolder),
             keyEquivalent: ""
         )
         folderItem.target = self
-        folderItem.image = KubaiIcon.image(.folderOpen, size: 14.5)
+        folderItem.image = KubaiIcon.image(.folderOpen, size: Self.menuIconSize)
         menu.addItem(folderItem)
 
         menu.addItem(.separator())
@@ -123,10 +125,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         // Group 3: App
         let prefsItem = NSMenuItem(title: "Settings…", action: #selector(handlePreferences), keyEquivalent: ",")
         prefsItem.target = self
-        prefsItem.image = KubaiIcon.image(.settings, size: 14.5)
+        prefsItem.image = KubaiIcon.image(.settings, size: Self.menuIconSize)
         menu.addItem(prefsItem)
 
-        let quitItem = NSMenuItem(title: "Quit Gaze", action: #selector(handleQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
     }
@@ -182,7 +184,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func addEmptyRecentItem() {
-        let empty = NSMenuItem(title: "No Recent Captures", action: nil, keyEquivalent: "")
+        let empty = NSMenuItem(title: "Empty", action: nil, keyEquivalent: "")
         empty.isEnabled = false
         recentSubmenu.addItem(empty)
     }
@@ -195,7 +197,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     ) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
-        item.image = KubaiIcon.image(icon, size: 14.5)
+        item.image = KubaiIcon.image(icon, size: Self.menuIconSize)
         if let parsed = HotkeyManager.menuKeyEquivalent(for: shortcut) {
             item.keyEquivalent = parsed.key
             item.keyEquivalentModifierMask = parsed.modifiers
