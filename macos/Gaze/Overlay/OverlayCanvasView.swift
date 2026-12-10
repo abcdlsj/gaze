@@ -112,6 +112,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         }
 
         toolbarView.onOCR = { [weak self] in self?.performOCR() }
+        toolbarView.onScrollCapture = { [weak self] in self?.performScrollCapture() }
         toolbarView.onPin = { [weak self] in self?.performPin() }
         toolbarView.onSave = { [weak self] in self?.performSave() }
         toolbarView.onCopy = { [weak self] in self?.performCopy() }
@@ -908,6 +909,12 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private func performOCR() {
         guard let (image, _, _) = renderExport() else { return }
         onComplete(.ocr(image))
+    }
+
+    private func performScrollCapture() {
+        commitInlineTextIfNeeded()
+        guard let sel = selectionRect else { return }
+        onComplete(.scrollingRegion(sel))
     }
 
     // MARK: - Mode Banner & Floating Pixel Magnifier

@@ -155,6 +155,7 @@ final class InplaceToolbarView: NSVisualEffectView {
     var onUndo: (() -> Void)?
     var onRedo: (() -> Void)?
     var onOCR: (() -> Void)?
+    var onScrollCapture: (() -> Void)?
     var onPin: (() -> Void)?
     var onSave: (() -> Void)?
     var onCopy: (() -> Void)?
@@ -251,9 +252,12 @@ final class InplaceToolbarView: NSVisualEffectView {
 
         addDivider()
 
-        // Actions: OCR, Pin, Save, Cancel, Copy (clean accent checkmark without solid fill)
+        // Actions: OCR, Scrolling Capture, Pin, Save, Cancel, Copy (clean accent checkmark without solid fill)
         let ocrBtn = KubaiToolbarButton(icon: .scan, tooltip: "Recognize Text / OCR (⌘O)") { [weak self] in
             self?.onOCR?()
+        }
+        let scrollBtn = KubaiToolbarButton(icon: .scroll, tooltip: "Scrolling Capture") { [weak self] in
+            self?.onScrollCapture?()
         }
         let pinBtn = KubaiToolbarButton(icon: .pin, tooltip: "Pin to Screen (⌘P)") { [weak self] in
             self?.onPin?()
@@ -277,6 +281,7 @@ final class InplaceToolbarView: NSVisualEffectView {
         }
 
         addButton(ocrBtn)
+        addButton(scrollBtn)
         addButton(pinBtn)
         addButton(saveBtn)
         addButton(cancelBtn)

@@ -101,4 +101,113 @@ final class ScrollingStitcherTests: XCTestCase {
 
         XCTAssertNil(HotkeyManager.menuKeyEquivalent(for: ""))
     }
+
+    /// Generates a viewport frame from a tall document with an optional sticky header & sticky footer.
+    private func makeViewportFrame(
+        doc: CGImage,
+        scrollOffset: Int,
+        viewportH: Int,
+        stickyHeaderH: Int = 0,
+        stickyFooterH: Int = 0
+    ) -> CGImage {
+        let width = doc.width
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: viewportH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        let bodyH = viewportH - stickyHeaderH - stickyFooterH
+        if let bodyCrop = doc.cropping(to: CGRect(x: 0, y: scrollOffset, width: width, height: bodyH)) {
+            ctx.draw(bodyCrop, in: CGRect(x: 0, y: stickyFooterH, width: width, height: bodyH))
+        }
+        if stickyHeaderH > 0 {
+            ctx.setFillColor(red: 0.14, green: 0.16, blue: 0.22, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: viewportH - stickyHeaderH, width: width, height: stickyHeaderH))
+        }
+        if stickyFooterH > 0 {
+            ctx.setFillColor(red: 0.20, green: 0.20, blue: 0.24, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: stickyFooterH))
+        }
+        return ctx.makeImage()!
+    }
+
+    func testStatefulStitcherWithStickyHeaderAndFooter() throws {
+        let width = 360
+        let viewportH = 300
+        let headerH = 44
+        let footerH = 32
+        let doc = makeTallDocumentImage(width: width, totalHeight: 1200)
+
+        let f0 = makeViewportFrame(doc: doc, scrollOffset: 0, viewportH: viewportH, stickyHeaderH: headerH, stickyFooterH: footerH)
+        let f1 = makeViewportFrame(doc: doc, scrollOffset: 110, viewportH: viewportH, stickyHeaderH: headerH, stickyFooterH: footerH)
+        let f2 = makeViewportFrame(doc: doc, scrollOffset: 220, viewportH: viewportH, stickyHeaderH: headerH, stickyFooterH: footerH)
+
+        let stitcher = try XCTUnwrap(ScrollingStitcher(firstFrame: f0, maxHeight: 5000))
+        let o1 = stitcher.pushFrame(f1)
+        let o2 = stitcher.pushFrame(f2)
+
+        guard case .appended(let added1, _) = o1,
+              case .appended(let added2, _) = o2
+        else {
+            XCTFail("Expected both frames to stitch cleanly with sticky header & footer")
+            return
+        }
+
+        XCTAssertTrue(abs(added1 - 110) <= 2, "Expected ~110, got \(added1)")
+        XCTAssertTrue(abs(added2 - 110) <= 2, "Expected ~110, got \(added2)")
+
+        let finalImage = try XCTUnwrap(stitcher.finalize())
+        let expectedH = viewportH + added1 + added2
+        XCTAssertEqual(finalImage.height, expectedH)
+        XCTAssertEqual(finalImage.width, width)
+    }
+
+    func testStitcherHandlesLargeBlankWhitespaceBand() throws {
+        let width = 320
+        let totalH = 900
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: totalH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        ctx.setFillColor(red: 0.98, green: 0.98, blue: 0.99, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: totalH))
+
+        // Leave a huge blank band across top-middle (y=40..180 in top-down space),
+        // with distinct content only in the lower half of the viewport.
+        for i in 0..<24 {
+            let yTop = 200 + i * 24
+            let cgY = CGFloat(totalH - yTop - 14)
+            ctx.setFillColor(
+                red: CGFloat((i * 41 + 20) % 210) / 255.0,
+                green: CGFloat((i * 83 + 50) % 210) / 255.0,
+                blue: CGFloat((i * 127 + 30) % 210) / 255.0,
+                alpha: 1
+            )
+            ctx.fill(CGRect(x: 20, y: cgY, width: CGFloat(100 + (i * 29) % 160), height: 12))
+        }
+        let doc = ctx.makeImage()!
+
+        let f0 = try XCTUnwrap(doc.cropping(to: CGRect(x: 0, y: 0, width: width, height: 320)))
+        let f1 = try XCTUnwrap(doc.cropping(to: CGRect(x: 0, y: 95, width: width, height: 320)))
+
+        let stitcher = try XCTUnwrap(ScrollingStitcher(firstFrame: f0, maxHeight: 5000))
+        let outcome = stitcher.pushFrame(f1)
+        switch outcome {
+        case .appended(let added, _):
+            XCTAssertTrue(abs(added - 95) <= 2, "Expected ~95, got \(added)")
+        default:
+            XCTFail("Expected stitcher to find high-variance band despite large whitespace")
+        }
+    }
 }

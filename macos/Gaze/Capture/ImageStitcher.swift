@@ -7,16 +7,209 @@ enum StitchResult: @unchecked Sendable {
     case maxHeightReached(image: CGImage)
 }
 
-/// Pure vertical image stitcher for scrolling screenshots.
+enum ScrollPushOutcome: Sendable {
+    case appended(addedPixels: Int, totalHeight: Int)
+    case noMovement
+    case maxHeightReached(totalHeight: Int)
+}
+
+/// Stateful, memory-efficient vertical stitcher for scrolling screenshots.
 ///
-/// Strategy:
-/// - Samples luminance across the central 76% of the frame width (ignoring edge scrollbars and window chrome).
-/// - Uses a template band in the upper-middle of the incoming frame (avoiding fixed sticky headers at the top
-///   and sticky footers at the bottom) and matches it against the trailing window of the accumulated image.
-/// - Computes normalized Mean Absolute Difference (MAD) across candidate vertical shifts `dy`.
-/// - Appends only the newly revealed bottom slice (`dy` rows) when the match is confident.
+/// - Compares consecutive full viewport frames (never a stale tail with duplicated footers).
+/// - Dynamically detects sticky headers and sticky footers via per-row zero-shift MAD.
+/// - Picks the highest-variance template band in the moving interior so blank/whitespace regions
+///   never cause false `dy = 0` matches.
+/// - Verifies candidate shifts across the full moving overlap.
+/// - Stores lightweight cropped slices during capture and composites the final tall `CGImage`
+///   once on `finalize()`, avoiding O(N^2) full-bitmap reallocations on every frame.
+final class ScrollingStitcher: @unchecked Sendable {
+    private struct SliceEntry {
+        let image: CGImage
+        let height: Int
+    }
+
+    let width: Int
+    let frameHeight: Int
+    let maxHeight: Int
+
+    private var lastFrame: CGImage
+    private var lastGray: [UInt8]
+    private let sampleX: Int
+    private let sampleW: Int
+    private let downsampledW: Int
+
+    private var bodySlices: [SliceEntry] = []
+    private var bodyHeight: Int = 0
+    private var lockedFooterHeight: Int?
+    private var frameCount: Int = 1
+
+    init?(firstFrame: CGImage, maxHeight: Int) {
+        guard firstFrame.width >= 16, firstFrame.height >= 32 else { return nil }
+        self.width = firstFrame.width
+        self.frameHeight = firstFrame.height
+        self.maxHeight = max(firstFrame.height, maxHeight)
+        self.sampleX = Int(Double(firstFrame.width) * 0.10)
+        self.sampleW = max(8, Int(Double(firstFrame.width) * 0.80))
+        self.downsampledW = min(sampleW, 160)
+
+        guard let gray = ImageStitcher.extractGrayscale(
+            from: firstFrame,
+            cropX: sampleX,
+            cropW: sampleW,
+            targetW: downsampledW
+        ) else {
+            return nil
+        }
+
+        self.lastFrame = firstFrame
+        self.lastGray = gray
+        self.bodySlices = [SliceEntry(image: firstFrame, height: firstFrame.height)]
+        self.bodyHeight = firstFrame.height
+    }
+
+    var currentHeight: Int {
+        min(maxHeight, bodyHeight + (lockedFooterHeight ?? 0))
+    }
+
+    var totalFrames: Int {
+        frameCount
+    }
+
+    func pushFrame(_ nextFrame: CGImage) -> ScrollPushOutcome {
+        guard nextFrame.width == width, nextFrame.height == frameHeight else {
+            return .noMovement
+        }
+        if currentHeight >= maxHeight {
+            return .maxHeightReached(totalHeight: currentHeight)
+        }
+
+        guard let nextGray = ImageStitcher.extractGrayscale(
+            from: nextFrame,
+            cropX: sampleX,
+            cropW: sampleW,
+            targetW: downsampledW
+        ) else {
+            return .noMovement
+        }
+
+        guard let match = ImageStitcher.estimateMatch(
+            prevGray: lastGray,
+            nextGray: nextGray,
+            height: frameHeight,
+            stride: downsampledW,
+            lockedFooterHeight: lockedFooterHeight
+        ) else {
+            return .noMovement
+        }
+
+        if match.shift <= 2 {
+            return .noMovement
+        }
+
+        // On the first moving frame, lock the sticky footer height and trim it from frame 0
+        // so the window bottom chrome / sticky footer is only appended once at `finalize()`.
+        if lockedFooterHeight == nil {
+            let footerH = min(match.bottomStatic, Int(Double(frameHeight) * 0.30))
+            lockedFooterHeight = footerH
+            if footerH > 0, let first = bodySlices.first {
+                let trimmedH = frameHeight - footerH
+                if trimmedH > 0,
+                   let trimmed = first.image.cropping(to: CGRect(x: 0, y: 0, width: width, height: trimmedH))
+                {
+                    bodySlices[0] = SliceEntry(image: trimmed, height: trimmedH)
+                    bodyHeight = trimmedH
+                }
+            }
+        }
+
+        let footerH = lockedFooterHeight ?? 0
+        let scrollBottom = frameHeight - footerH
+        let remainingCapacity = max(0, maxHeight - (bodyHeight + footerH))
+        let addedRows = min(match.shift, min(scrollBottom, remainingCapacity))
+        guard addedRows > 0 else {
+            return .maxHeightReached(totalHeight: currentHeight)
+        }
+
+        let sliceRect = CGRect(x: 0, y: scrollBottom - addedRows, width: width, height: addedRows)
+        guard let slice = nextFrame.cropping(to: sliceRect) else {
+            return .noMovement
+        }
+
+        bodySlices.append(SliceEntry(image: slice, height: addedRows))
+        bodyHeight += addedRows
+        lastFrame = nextFrame
+        lastGray = nextGray
+        frameCount += 1
+
+        let totalH = currentHeight
+        if totalH >= maxHeight {
+            return .maxHeightReached(totalHeight: totalH)
+        }
+        return .appended(addedPixels: addedRows, totalHeight: totalH)
+    }
+
+    func finalize() -> CGImage? {
+        let footerH = lockedFooterHeight ?? 0
+        let totalH = min(maxHeight, bodyHeight + footerH)
+        guard totalH > 0 else { return nil }
+
+        // Fast path: single frame with no stitched slices
+        if bodySlices.count == 1 && footerH == 0 {
+            return bodySlices[0].image
+        }
+
+        let colorSpace = lastFrame.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: totalH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return bodySlices.first?.image
+        }
+
+        // CoreGraphics origin is bottom-left; draw from top (y = totalH) downward.
+        var cursorTop = totalH
+        for entry in bodySlices {
+            let drawH = min(entry.height, cursorTop)
+            guard drawH > 0 else { break }
+            cursorTop -= drawH
+            let imgToDraw: CGImage
+            if drawH < entry.height,
+               let cropped = entry.image.cropping(to: CGRect(x: 0, y: 0, width: width, height: drawH))
+            {
+                imgToDraw = cropped
+            } else {
+                imgToDraw = entry.image
+            }
+            ctx.draw(imgToDraw, in: CGRect(x: 0, y: cursorTop, width: width, height: drawH))
+        }
+
+        if footerH > 0, cursorTop > 0 {
+            let drawFooterH = min(footerH, cursorTop)
+            let footerRect = CGRect(x: 0, y: frameHeight - drawFooterH, width: width, height: drawFooterH)
+            if let footerImg = lastFrame.cropping(to: footerRect) {
+                ctx.draw(footerImg, in: CGRect(x: 0, y: cursorTop - drawFooterH, width: width, height: drawFooterH))
+            }
+        }
+
+        return ctx.makeImage()
+    }
+}
+
+/// Pure vertical image stitcher utilities & stateless single-step helper.
 enum ImageStitcher {
-    /// Stitches `nextFrame` onto the bottom of `accumulated`, enforcing `maxHeight` in pixels.
+    struct ShiftMatch: Sendable {
+        let shift: Int
+        let topStatic: Int
+        let bottomStatic: Int
+        let overlapMAD: Double
+    }
+
+    /// Stateless single-step stitch helper (convenient for unit tests and 2-frame stitching).
     static func stitch(
         accumulated: CGImage,
         nextFrame: CGImage,
@@ -61,24 +254,22 @@ enum ImageStitcher {
         return .stitched(image: combined, addedPixels: addedRows)
     }
 
-    /// Estimates how many pixels the content scrolled downward between `previous` (accumulated) and `next`.
-    /// Returns `nil` if no reliable overlap match was found, or `0` if content did not move.
+    /// Estimates how many pixels the content scrolled downward between `previous` and `next`.
     static func estimateVerticalShift(previous: CGImage, next: CGImage) -> Int? {
         let width = next.width
         let nextH = next.height
         let prevH = previous.height
 
-        // Inspect only the tail of `previous` that corresponds to the last frame height
         let tailHeight = min(prevH, nextH)
+        guard tailHeight == nextH else { return nil }
         let tailY = prevH - tailHeight
         guard let prevTail = previous.cropping(to: CGRect(x: 0, y: tailY, width: width, height: tailHeight)) else {
             return nil
         }
 
-        // Sample central horizontal strip (12%..88%) to ignore scrollbars and side borders
-        let sampleX = Int(Double(width) * 0.12)
-        let sampleW = max(8, Int(Double(width) * 0.76))
-        let downsampledW = min(sampleW, 120)
+        let sampleX = Int(Double(width) * 0.10)
+        let sampleW = max(8, Int(Double(width) * 0.80))
+        let downsampledW = min(sampleW, 160)
 
         guard let prevGray = extractGrayscale(from: prevTail, cropX: sampleX, cropW: sampleW, targetW: downsampledW),
               let nextGray = extractGrayscale(from: next, cropX: sampleX, cropW: sampleW, targetW: downsampledW)
@@ -86,70 +277,135 @@ enum ImageStitcher {
             return nil
         }
 
-        // Fast check: did the viewport barely change at all? (shift == 0)
-        let zeroMAD = compareBands(
-            a: prevGray, aRowStart: tailHeight - nextH + Int(Double(nextH) * 0.25),
-            b: nextGray, bRowStart: Int(Double(nextH) * 0.25),
-            bandHeight: max(12, Int(Double(nextH) * 0.5)),
-            stride: downsampledW
-        )
-        if tailHeight == nextH, zeroMAD < 1.5 {
-            return 0
-        }
-
-        // Pick a template band inside `next` away from sticky headers (top 18%) and sticky footers (bottom 15%)
-        let templateTop = Int(Double(nextH) * 0.20)
-        let bandHeight = max(20, min(80, Int(Double(nextH) * 0.24)))
-        guard templateTop + bandHeight < nextH else { return nil }
-
-        // If content scrolled down by `dy` pixels, row `templateTop` in `next` was previously at
-        // row `templateTop + dy` in `prevTail` (when `tailHeight == nextH`).
-        let maxShift = min(nextH - bandHeight - templateTop - 1, Int(Double(nextH) * 0.78))
-        guard maxShift >= 4 else { return nil }
-
-        // Coarse search (step 3) then fine search around best candidate
-        var bestShift = 0
-        var bestScore = Double.greatestFiniteMagnitude
-
-        let coarseStep = 3
-        for dy in stride(from: 0, through: maxShift, by: coarseStep) {
-            let prevRow = (tailHeight - nextH) + templateTop + dy
-            guard prevRow >= 0, prevRow + bandHeight <= tailHeight else { continue }
-            let mad = compareBands(
-                a: prevGray, aRowStart: prevRow,
-                b: nextGray, bRowStart: templateTop,
-                bandHeight: bandHeight,
-                stride: downsampledW
-            )
-            if mad < bestScore {
-                bestScore = mad
-                bestShift = dy
-            }
-        }
-
-        let refineLo = max(0, bestShift - coarseStep)
-        let refineHi = min(maxShift, bestShift + coarseStep)
-        for dy in refineLo...refineHi {
-            let prevRow = (tailHeight - nextH) + templateTop + dy
-            guard prevRow >= 0, prevRow + bandHeight <= tailHeight else { continue }
-            let mad = compareBands(
-                a: prevGray, aRowStart: prevRow,
-                b: nextGray, bRowStart: templateTop,
-                bandHeight: bandHeight,
-                stride: downsampledW
-            )
-            if mad < bestScore {
-                bestScore = mad
-                bestShift = dy
-            }
-        }
-
-        // Require reasonably strong pixel agreement (MAD < 18 out of 255)
-        guard bestScore < 18.0 else { return nil }
-        return bestShift
+        return estimateMatch(
+            prevGray: prevGray,
+            nextGray: nextGray,
+            height: nextH,
+            stride: downsampledW,
+            lockedFooterHeight: nil
+        )?.shift
     }
 
-    private static func extractGrayscale(
+    static func estimateMatch(
+        prevGray: [UInt8],
+        nextGray: [UInt8],
+        height: Int,
+        stride: Int,
+        lockedFooterHeight: Int?
+    ) -> ShiftMatch? {
+        guard height >= 32, stride >= 8 else { return nil }
+
+        // 1. Per-row MAD at zero shift to detect stationary frames & sticky headers/footers.
+        var sameDiffs = [Double](repeating: 0, count: height)
+        var changedRows = 0
+        for y in 0..<height {
+            let d = rowMAD(a: prevGray, aRow: y, b: nextGray, bRow: y, stride: stride)
+            sameDiffs[y] = d
+            if d > 2.5 {
+                changedRows += 1
+            }
+        }
+
+        // Fast stationary exit: fewer than 4 rows changed across the entire frame.
+        if changedRows < 4 {
+            return ShiftMatch(shift: 0, topStatic: 0, bottomStatic: 0, overlapMAD: 0)
+        }
+
+        // 2. Detect contiguous static header/footer bands, capped at 35% each.
+        let maxMargin = Int(Double(height) * 0.35)
+        var topStatic = 0
+        while topStatic < maxMargin && sameDiffs[topStatic] <= 2.2 {
+            topStatic += 1
+        }
+        var detectedBottomStatic = 0
+        while detectedBottomStatic < maxMargin && sameDiffs[height - 1 - detectedBottomStatic] <= 2.2 {
+            detectedBottomStatic += 1
+        }
+        let effectiveBottomStatic = lockedFooterHeight ?? detectedBottomStatic
+
+        let scrollTop = topStatic
+        let scrollBottom = height - effectiveBottomStatic
+        let interiorH = scrollBottom - scrollTop
+        guard interiorH >= 24 else {
+            return ShiftMatch(shift: 0, topStatic: topStatic, bottomStatic: detectedBottomStatic, overlapMAD: 0)
+        }
+
+        // 3. Full-overlap coarse-to-fine search across [1 .. maxShift].
+        //    Comparing the entire moving overlap [scrollTop + dy ..< scrollBottom] vs
+        //    [scrollTop ..< scrollBottom - dy] avoids artificial template-offset caps and
+        //    works cleanly even when large portions of the viewport are blank whitespace.
+        let minOverlapH = max(24, Int(Double(interiorH) * 0.15))
+        let maxShift = interiorH - minOverlapH
+        guard maxShift >= 3 else { return nil }
+
+        let coarseStep = 4
+        let coarseRowStep = max(2, interiorH / 64)
+        var candidates: [(dy: Int, mad: Double)] = []
+        for dy in Swift.stride(from: 1, through: maxShift, by: coarseStep) {
+            let overlapH = interiorH - dy
+            let mad = compareBands(
+                a: prevGray, aRowStart: scrollTop + dy,
+                b: nextGray, bRowStart: scrollTop,
+                bandHeight: overlapH,
+                stride: stride,
+                rowStep: coarseRowStep
+            )
+            candidates.append((dy, mad))
+        }
+        guard !candidates.isEmpty else { return nil }
+        candidates.sort { $0.mad < $1.mad }
+
+        // Keep up to 4 well-separated coarse peaks to avoid periodic-pattern traps.
+        var topSeeds: [Int] = []
+        for c in candidates {
+            if topSeeds.allSatisfy({ abs($0 - c.dy) > coarseStep * 2 }) {
+                topSeeds.append(c.dy)
+                if topSeeds.count >= 4 { break }
+            }
+        }
+
+        // 4. Fine search (±coarseStep) around top seeds with denser row sampling.
+        var bestShift = 0
+        var bestVerifyMAD = Double.greatestFiniteMagnitude
+        let fineRowStep = interiorH > 320 ? 3 : 1
+
+        for seed in topSeeds {
+            let lo = max(1, seed - coarseStep)
+            let hi = min(maxShift, seed + coarseStep)
+            for dy in lo...hi {
+                let overlapH = interiorH - dy
+                guard overlapH >= minOverlapH else { continue }
+                let verifyMAD = compareBands(
+                    a: prevGray, aRowStart: scrollTop + dy,
+                    b: nextGray, bRowStart: scrollTop,
+                    bandHeight: overlapH,
+                    stride: stride,
+                    rowStep: fineRowStep
+                )
+                if verifyMAD < bestVerifyMAD {
+                    bestVerifyMAD = verifyMAD
+                    bestShift = dy
+                }
+            }
+        }
+
+        guard bestShift >= 1, bestVerifyMAD < 16.0 else { return nil }
+
+        // Reject ambiguous shifts when zero-shift interior MAD is already better than the matched shift.
+        let zeroInteriorMAD = sameDiffs[scrollTop..<scrollBottom].reduce(0, +) / Double(interiorH)
+        if zeroInteriorMAD < 1.5 && bestVerifyMAD >= zeroInteriorMAD * 0.9 {
+            return ShiftMatch(shift: 0, topStatic: topStatic, bottomStatic: detectedBottomStatic, overlapMAD: zeroInteriorMAD)
+        }
+
+        return ShiftMatch(
+            shift: bestShift,
+            topStatic: topStatic,
+            bottomStatic: detectedBottomStatic,
+            overlapMAD: bestVerifyMAD
+        )
+    }
+
+    static func extractGrayscale(
         from image: CGImage,
         cropX: Int,
         cropW: Int,
@@ -178,17 +434,34 @@ enum ImageStitcher {
         return buffer
     }
 
+    private static func rowMAD(
+        a: [UInt8], aRow: Int,
+        b: [UInt8], bRow: Int,
+        stride: Int
+    ) -> Double {
+        let aBase = aRow * stride
+        let bBase = bRow * stride
+        guard aBase >= 0, bBase >= 0, aBase + stride <= a.count, bBase + stride <= b.count else {
+            return .greatestFiniteMagnitude
+        }
+        var sum = 0
+        for c in 0..<stride {
+            sum += abs(Int(a[aBase + c]) - Int(b[bBase + c]))
+        }
+        return Double(sum) / Double(stride)
+    }
+
     private static func compareBands(
         a: [UInt8], aRowStart: Int,
         b: [UInt8], bRowStart: Int,
         bandHeight: Int,
-        stride: Int
+        stride: Int,
+        rowStep: Int = 2
     ) -> Double {
         guard aRowStart >= 0, bRowStart >= 0 else { return .greatestFiniteMagnitude }
         var sum = 0
         var count = 0
-        // Sample every 2nd row for speed
-        for r in Swift.stride(from: 0, to: bandHeight, by: 2) {
+        for r in Swift.stride(from: 0, to: bandHeight, by: max(1, rowStep)) {
             let aBase = (aRowStart + r) * stride
             let bBase = (bRowStart + r) * stride
             guard aBase + stride <= a.count, bBase + stride <= b.count else { break }
