@@ -189,14 +189,16 @@ final class AppController {
     private func presentOverlay(
         snapshot: DisplaySnapshot,
         mode: OverlayMode,
-        initialSelection: CGRect?
+        initialSelection: CGRect?,
+        overrideSourceImage: CGImage? = nil
     ) {
         activeSnapshot = snapshot
         let panel = OverlayPanel(
             snapshot: snapshot,
             settings: settingsStore.settings,
             mode: mode,
-            initialSelection: initialSelection
+            initialSelection: initialSelection,
+            overrideSourceImage: overrideSourceImage
         ) { [weak self] action in
             self?.handleOverlayAction(action)
         }
@@ -293,39 +295,29 @@ final class AppController {
             self.hotkeyManager.setEscapeInterceptEnabled(false)
             guard let image = stitched else { return }
 
-            let scale = snapshot.backingScale
-            let pointSize = NSSize(
-                width: round(CGFloat(image.width) / scale),
-                height: round(CGFloat(image.height) / scale)
+            let scale = max(1.0, snapshot.backingScale)
+            let imgW = CGFloat(image.width) / scale
+            let imgH = CGFloat(image.height) / scale
+            let screenSize = snapshot.screenFrame.size
+            // Fit stitched scrolling capture comfortably inside the display with room for the floating toolbar
+            let maxW = screenSize.width * 0.78
+            let maxH = screenSize.height * 0.76
+            let fitScale = min(1.0, min(maxW / max(1, imgW), maxH / max(1, imgH)))
+            let displayW = round(max(120, imgW * fitScale))
+            let displayH = round(max(120, imgH * fitScale))
+            let fittedSelection = CGRect(
+                x: round((screenSize.width - displayW) * 0.5),
+                y: round(max(36, (screenSize.height - displayH) * 0.5 - 18)),
+                width: displayW,
+                height: displayH
             )
-            self.copyImageToPasteboard(image, pointSize: pointSize)
-            self.playFeedbackSound()
 
-            // Also open a floating Pin preview sized nicely within the visible screen
-            let screen = NSScreen.screens.first(where: { $0.frame == snapshot.screenFrame })
-                ?? NSScreen.main
-                ?? NSScreen.screens.first
-            let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-            var w = pointSize.width
-            var h = pointSize.height
-            let maxW = visible.width * 0.65
-            let maxH = visible.height * 0.78
-            if w > maxW || h > maxH {
-                let ratio = min(maxW / w, maxH / h)
-                w *= ratio
-                h *= ratio
-            }
-            let pinRect = CGRect(
-                x: round(visible.midX - w * 0.5),
-                y: round(visible.midY - h * 0.5),
-                width: round(max(120, w)),
-                height: round(max(120, h))
-            )
-            self.spawnPinPanel(image: image, screenRect: pinRect)
-            CaptureHUDToast.shared.show(
-                message: "Scrolling capture copied (\(image.width)×\(image.height))",
-                icon: .scroll,
-                duration: 2.2
+            self.playFeedbackSound()
+            self.presentOverlay(
+                snapshot: snapshot,
+                mode: .annotate,
+                initialSelection: fittedSelection,
+                overrideSourceImage: image
             )
         }
 

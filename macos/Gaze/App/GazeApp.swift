@@ -14,6 +14,7 @@ final class GazeAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        GazeTheme.registerBundledFonts()
         controller.start()
     }
 }

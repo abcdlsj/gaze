@@ -1,10 +1,48 @@
 import AppKit
+import CoreText
 import SwiftUI
 
 /// Gaze refined neutral ("Ceramic & Graphite") design tokens.
 /// Built on high-craft neutral luminance layers, crisp specular hairlines,
 /// graphite primary actions, and a restrained muted cobalt accent.
 enum GazeTheme {
+    // MARK: - Bundled Geist Typography
+
+    /// Registers bundled Geist variable font once for both app runtime and XCTest host.
+    @MainActor
+    static func registerBundledFonts() {
+        struct Once {
+            @MainActor static var registered = false
+        }
+        guard !Once.registered else { return }
+        Once.registered = true
+
+        let candidates: [URL?] = [
+            Bundle.main.url(forResource: "Geist-Variable", withExtension: "ttf"),
+            Bundle.main.url(forResource: "Geist-Variable", withExtension: "ttf", subdirectory: "Fonts"),
+        ]
+        for case let url? in candidates {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+
+    static func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        Font.custom("Geist", size: size).weight(weight)
+    }
+
+    static func nsFont(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        let base = NSFontDescriptor(fontAttributes: [
+            .family: "Geist",
+            .traits: [NSFontDescriptor.TraitKey.weight: weight],
+        ])
+        if let f = NSFont(descriptor: base, size: size),
+           f.familyName?.localizedCaseInsensitiveContains("Geist") == true
+        {
+            return f
+        }
+        return NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
     // MARK: - Adaptive NSColor helpers
 
     private static func adaptive(light: NSColor, dark: NSColor) -> NSColor {

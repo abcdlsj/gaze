@@ -85,7 +85,7 @@ private struct HUDToastView: View {
             KubaiIconView(name: icon, size: 14, strokeWidth: 2.0)
                 .foregroundStyle(Color.white.opacity(0.92))
             Text(message)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(GazeTheme.font(size: 12.5, weight: .medium))
                 .foregroundStyle(Color.white.opacity(0.96))
                 .lineLimit(1)
         }

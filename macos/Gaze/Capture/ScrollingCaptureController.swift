@@ -343,12 +343,12 @@ private struct ScrollingHUDView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("Scrolling · \(model.pixelHeight.formatted()) px")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(GazeTheme.font(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Color.white.opacity(0.95))
                     .lineLimit(1)
                 if !model.hasAccessibility {
                     Text("Scroll manually · Esc to finish")
-                        .font(.system(size: 10))
+                        .font(GazeTheme.font(size: 10.5, weight: .regular))
                         .foregroundStyle(Color.white.opacity(0.65))
                         .lineLimit(1)
                 }
@@ -358,7 +358,7 @@ private struct ScrollingHUDView: View {
                 onStop()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11.5, weight: .semibold))
+            .font(GazeTheme.font(size: 11.5, weight: .semibold))
             .foregroundStyle(Color(nsColor: GazeTheme.srgbExport(24, 24, 27)))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)

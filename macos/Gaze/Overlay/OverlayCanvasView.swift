@@ -7,6 +7,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private let snapshot: DisplaySnapshot
     private let settings: AppSettings
     private let mode: OverlayMode
+    private let overrideSourceImage: CGImage?
     private let document: AnnotationDocument
     private let onComplete: (OverlayAction) -> Void
 
@@ -52,11 +53,13 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         settings: AppSettings,
         mode: OverlayMode = .annotate,
         initialSelection: CGRect? = nil,
+        overrideSourceImage: CGImage? = nil,
         onComplete: @escaping (OverlayAction) -> Void
     ) {
         self.snapshot = snapshot
         self.settings = settings
         self.mode = mode
+        self.overrideSourceImage = overrideSourceImage
         self.document = AnnotationDocument(defaults: settings.editor)
         self.onComplete = onComplete
         self.selectionRect = initialSelection
@@ -243,9 +246,29 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         }
         ctx.restoreGState()
 
-        // 3. Draw in-place annotations clipped to selectionRect
+        // 3. Draw override source image (e.g. stitched scrolling capture) & in-place annotations clipped to selectionRect
         if let sel = selectionRect, sel.width > 1, sel.height > 1 {
-            let croppedBase = croppedBaseImage(for: sel)
+            if let overrideSourceImage {
+                ctx.saveGState()
+                ctx.setShadow(
+                    offset: CGSize(width: 0, height: 10),
+                    blur: 28,
+                    color: NSColor.black.withAlphaComponent(0.45).cgColor
+                )
+                ctx.setFillColor(NSColor.black.withAlphaComponent(0.25).cgColor)
+                ctx.fill(sel)
+                ctx.restoreGState()
+
+                ctx.saveGState()
+                ctx.clip(to: sel)
+                ctx.translateBy(x: sel.minX, y: sel.maxY)
+                ctx.scaleBy(x: 1, y: -1)
+                ctx.interpolationQuality = .high
+                ctx.draw(overrideSourceImage, in: CGRect(origin: .zero, size: sel.size))
+                ctx.restoreGState()
+            }
+
+            let croppedBase = overrideSourceImage ?? croppedBaseImage(for: sel)
 
             ctx.saveGState()
             ctx.clip(to: sel)
@@ -343,8 +366,8 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             ctx.strokePath()
         }
 
-        // Resize handles when in select mode (no active drawing tool)
-        if document.activeTool == .select {
+        // Resize handles when in select mode (no active drawing tool, and not editing a standalone stitched image)
+        if document.activeTool == .select && overrideSourceImage == nil {
             for handle in ResizeHandle.allCases {
                 let pt = handlePoint(handle, for: rect)
                 let handleRect = CGRect(x: pt.x - 4.25, y: pt.y - 4.25, width: 8.5, height: 8.5)
@@ -361,10 +384,10 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         }
 
         // Refined frosted obsidian dimension pill (e.g. "1280 × 720")
-        let pxW = Int(round(rect.width * snapshot.backingScale))
-        let pxH = Int(round(rect.height * snapshot.backingScale))
+        let pxW = overrideSourceImage?.width ?? Int(round(rect.width * snapshot.backingScale))
+        let pxH = overrideSourceImage?.height ?? Int(round(rect.height * snapshot.backingScale))
         let badgeText = "\(pxW) × \(pxH)"
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let font = GazeTheme.nsFont(size: 11, weight: .medium)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: GazeTheme.hudPillTextNS,
@@ -418,14 +441,14 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         let titleAttr = NSMutableAttributedString(
             string: label,
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
+                .font: GazeTheme.nsFont(size: 11.5, weight: .semibold),
                 .foregroundColor: GazeTheme.hudPillTextNS,
             ]
         )
         titleAttr.append(NSAttributedString(
             string: "  \(pxW) × \(pxH)",
             attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+                .font: GazeTheme.nsFont(size: 11, weight: .regular),
                 .foregroundColor: GazeTheme.hudPillSubtextNS,
             ]
         ))
@@ -873,6 +896,21 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
     private func renderExport() -> (CGImage, NSSize, CGRect)? {
         commitInlineTextIfNeeded()
         guard let sel = selectionRect, sel.width >= 2, sel.height >= 2 else { return nil }
+        if let overrideSourceImage {
+            guard let finalImage = AnnotationRenderer.renderFinalImage(
+                sourceImage: overrideSourceImage,
+                displayRectSizePoints: sel.size,
+                annotations: document.annotations,
+                backingScale: snapshot.backingScale,
+                resizeTo1x: settings.resizeRetina1x
+            ) else { return nil }
+            let scale = max(1.0, snapshot.backingScale)
+            let pointSize = NSSize(
+                width: round(CGFloat(finalImage.width) / scale),
+                height: round(CGFloat(finalImage.height) / scale)
+            )
+            return (finalImage, pointSize, sel)
+        }
         guard let finalImage = AnnotationRenderer.renderFinalImage(
             fullImage: snapshot.image,
             displaySizePoints: bounds.size,
@@ -924,7 +962,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             ? "Drag or click a window to recognize text (OCR) · Esc to cancel"
             : "Drag or click a window to start scrolling capture · Esc to cancel"
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
+            .font: GazeTheme.nsFont(size: 12.5, weight: .medium),
             .foregroundColor: GazeTheme.hudPillTextNS,
         ]
         let sz = (title as NSString).size(withAttributes: attrs)

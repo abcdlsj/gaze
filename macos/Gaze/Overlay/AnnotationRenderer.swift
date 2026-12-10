@@ -371,4 +371,48 @@ enum AnnotationRenderer {
 
         return ctx.makeImage()
     }
+
+    /// Exports a standalone full-resolution `sourceImage` (e.g. stitched scrolling capture)
+    /// with annotations drawn in `displayRectSizePoints` scaled proportionally to the image pixels.
+    static func renderFinalImage(
+        sourceImage: CGImage,
+        displayRectSizePoints: CGSize,
+        annotations: [Annotation],
+        backingScale: CGFloat,
+        resizeTo1x: Bool
+    ) -> CGImage? {
+        let divisor: CGFloat = resizeTo1x ? max(1.0, backingScale) : 1.0
+        let outWidth = max(1, Int(round(CGFloat(sourceImage.width) / divisor)))
+        let outHeight = max(1, Int(round(CGFloat(sourceImage.height) / divisor)))
+
+        let colorSpace = sourceImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: outWidth,
+            height: outHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        ctx.interpolationQuality = .high
+        ctx.draw(sourceImage, in: CGRect(x: 0, y: 0, width: outWidth, height: outHeight))
+
+        let scaleX = CGFloat(outWidth) / max(1, displayRectSizePoints.width)
+        let scaleY = CGFloat(outHeight) / max(1, displayRectSizePoints.height)
+        ctx.translateBy(x: 0, y: CGFloat(outHeight))
+        ctx.scaleBy(x: scaleX, y: -scaleY)
+
+        drawAnnotations(
+            annotations,
+            in: ctx,
+            sourceImage: sourceImage,
+            cropSizePoints: displayRectSizePoints,
+            backingScale: max(scaleX, scaleY),
+            selectedID: nil
+        )
+
+        return ctx.makeImage()
+    }
 }

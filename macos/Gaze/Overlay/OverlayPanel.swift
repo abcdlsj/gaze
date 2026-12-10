@@ -16,6 +16,7 @@ final class OverlayPanel: NSPanel {
         settings: AppSettings,
         mode: OverlayMode = .annotate,
         initialSelection: CGRect? = nil,
+        overrideSourceImage: CGImage? = nil,
         onComplete: @escaping (OverlayAction) -> Void
     ) {
         self.onCompleteHandler = onComplete
@@ -26,6 +27,7 @@ final class OverlayPanel: NSPanel {
             settings: settings,
             mode: mode,
             initialSelection: initialSelection,
+            overrideSourceImage: overrideSourceImage,
             onComplete: { action in
                 completeBridge?(action)
             }

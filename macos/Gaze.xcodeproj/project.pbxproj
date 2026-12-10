@@ -20,6 +20,7 @@
 		53ABAD6F742935ED336928D0 /* CaptureEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99D32C987CF9FD22F7661553 /* CaptureEngineTests.swift */; };
 		558AA31E38CA722D2CA8B782 /* GazeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79F121F4B26E0664BC02F041 /* GazeApp.swift */; };
 		61B169BEDE550AD9B581583F /* OverlayPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D7992611381589B4C774B2C /* OverlayPanel.swift */; };
+		6A348AD89B8F87B59AAEF4A9 /* OFL-Geist.txt in Resources */ = {isa = PBXBuildFile; fileRef = 38A54CC9F7385F16FBF743F3 /* OFL-Geist.txt */; };
 		718E1FCD2A1D06EA0966DC4B /* SettingsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6316E910D146BEF1B6FD215 /* SettingsStoreTests.swift */; };
 		73A53CA645FD68AFFF87994D /* InplaceToolbarLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B13776891AC2795E971A74C /* InplaceToolbarLayout.swift */; };
 		7754427BF0C55A9EC296B476 /* SVGPathParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A08D2503BBE5740D27C8AE0 /* SVGPathParserTests.swift */; };
@@ -33,6 +34,7 @@
 		BE514249E2AFFD02B07A75DD /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B220B9195CB21075145B766F /* HotkeyManager.swift */; };
 		BF381E3D9167FC1242C6A71B /* KubaiIconsGenerated.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31BC868F801C9F6EEB5C120 /* KubaiIconsGenerated.swift */; };
 		CD655909F1A2562A51582AD2 /* CaptureHUDToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A0F98BA495D144E50AEDD5 /* CaptureHUDToast.swift */; };
+		D87AAD99FD7514BFB8313D02 /* Geist-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7583584867ECA15E770A200 /* Geist-Variable.ttf */; };
 		DBD29780709F4F9D90E0BBD9 /* ImageStitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E0A44639F6EE7994DD285C8 /* ImageStitcher.swift */; };
 		E070CD6B7D99A9E0886BB67B /* TrayIcon.png in Resources */ = {isa = PBXBuildFile; fileRef = 43EB33A4D82C5B7E9455DAAD /* TrayIcon.png */; };
 		E2C13E1C22A6C5DE94EE81E6 /* AppController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A4BBC48979CB657CF9C60C /* AppController.swift */; };
@@ -59,6 +61,7 @@
 		2B13776891AC2795E971A74C /* InplaceToolbarLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InplaceToolbarLayout.swift; sourceTree = "<group>"; };
 		2C2B11C2F46A4BA3DE8567E5 /* OCREngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCREngine.swift; sourceTree = "<group>"; };
 		3693697751BF96CB10265091 /* GazeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GazeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		38A54CC9F7385F16FBF743F3 /* OFL-Geist.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Geist.txt"; sourceTree = "<group>"; };
 		3A60F8CA3129687AC7C3F487 /* Gaze.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gaze.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3D7992611381589B4C774B2C /* OverlayPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayPanel.swift; sourceTree = "<group>"; };
 		43EB33A4D82C5B7E9455DAAD /* TrayIcon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = TrayIcon.png; sourceTree = "<group>"; };
@@ -75,6 +78,7 @@
 		99D32C987CF9FD22F7661553 /* CaptureEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureEngineTests.swift; sourceTree = "<group>"; };
 		A31BC868F801C9F6EEB5C120 /* KubaiIconsGenerated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KubaiIconsGenerated.swift; sourceTree = "<group>"; };
 		A519F4F153B1ABAD7FD58DE8 /* ScrollingStitcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollingStitcherTests.swift; sourceTree = "<group>"; };
+		A7583584867ECA15E770A200 /* Geist-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Geist-Variable.ttf"; sourceTree = "<group>"; };
 		A8E46D9F91BA3052487594B9 /* PreferencesWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesWindow.swift; sourceTree = "<group>"; };
 		A92C321D587A140F9BE53FFF /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		A9C07C02B6A669CFB04A571E /* PinPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinPanel.swift; sourceTree = "<group>"; };
@@ -93,6 +97,15 @@
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		17E8B1BD5099FC21C71CDD06 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				A7583584867ECA15E770A200 /* Geist-Variable.ttf */,
+				38A54CC9F7385F16FBF743F3 /* OFL-Geist.txt */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
 		195D1140B282D90915164C9E /* Overlay */ = {
 			isa = PBXGroup;
 			children = (
@@ -174,6 +187,7 @@
 				84F278A5BE56BFA6FCE6A714 /* Gaze.entitlements */,
 				62D6DA4155757448B43DCF17 /* Info.plist */,
 				43EB33A4D82C5B7E9455DAAD /* TrayIcon.png */,
+				17E8B1BD5099FC21C71CDD06 /* Fonts */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -314,6 +328,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				38EFFEAA120373143F9AC9C8 /* AppIcon.icns in Resources */,
+				D87AAD99FD7514BFB8313D02 /* Geist-Variable.ttf in Resources */,
+				6A348AD89B8F87B59AAEF4A9 /* OFL-Geist.txt in Resources */,
 				E070CD6B7D99A9E0886BB67B /* TrayIcon.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

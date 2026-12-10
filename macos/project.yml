@@ -27,6 +27,8 @@ targets:
     resources:
       - path: Gaze/Resources/AppIcon.icns
       - path: Gaze/Resources/TrayIcon.png
+      - path: Gaze/Resources/Fonts/Geist-Variable.ttf
+      - path: Gaze/Resources/Fonts/OFL-Geist.txt
     info:
       path: Gaze/Resources/Info.plist
       properties:
@@ -40,6 +42,7 @@ targets:
         LSUIElement: true
         NSHumanReadableCopyright: "Copyright © 2026 abcdlsj"
         NSPrincipalClass: NSApplication
+        ATSApplicationFontsPath: "."
         NSScreenCaptureUsageDescription: "Gaze needs Screen Recording permission to capture screenshots and detect windows."
     entitlements:
       path: Gaze/Resources/Gaze.entitlements

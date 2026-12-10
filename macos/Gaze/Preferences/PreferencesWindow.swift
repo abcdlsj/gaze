@@ -185,7 +185,7 @@ struct PreferencesRootView: View {
     private var unifiedToolbarHeader: some View {
         VStack(spacing: 8) {
             Text("Settings")
-                .font(.system(size: 13, weight: .semibold))
+                .font(GazeTheme.font(size: 13, weight: .semibold))
                 .foregroundStyle(.primary.opacity(0.85))
                 .frame(height: 18)
                 .padding(.top, 8)
@@ -225,7 +225,7 @@ struct PreferencesRootView: View {
                                 KubaiIconView(name: .folderOpen, size: 12.5, strokeWidth: 1.7)
                                     .foregroundStyle(Color.accentColor)
                                 Text(abbreviatedPath(store.settings.screenshotsFolder))
-                                    .font(.system(size: 12))
+                                    .font(GazeTheme.font(size: 12))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -291,7 +291,7 @@ struct PreferencesRootView: View {
                         }
 
                         Text("px")
-                            .font(.system(size: 12.5))
+                            .font(GazeTheme.font(size: 12.5))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -301,7 +301,7 @@ struct PreferencesRootView: View {
                         Slider(value: $store.settings.scrollingSpeed, in: 0...1, step: 0.05)
                             .frame(width: 196)
                         Text(scrollingSpeedLabel)
-                            .font(.system(size: 11.5))
+                            .font(GazeTheme.font(size: 11.5))
                             .foregroundStyle(.secondary)
                             .frame(width: 44, alignment: .leading)
                     }
@@ -316,10 +316,10 @@ struct PreferencesRootView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Show pixel lens", isOn: $store.settings.showMagnifier)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 13))
+                            .font(GazeTheme.font(size: 13))
 
                         Text("Displays an 11×11 pixel loupe and HEX color while selecting. Press C to copy color.")
-                            .font(.system(size: 11))
+                            .font(GazeTheme.font(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -333,25 +333,25 @@ struct PreferencesRootView: View {
                 FormRow(label: "Autostart") {
                     Toggle("Launch at startup", isOn: $store.settings.launchAtLogin)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 13))
+                        .font(GazeTheme.font(size: 13))
                 }
 
                 FormRow(label: "After save") {
                     HStack(spacing: 16) {
                         Toggle("Copy to clipboard", isOn: $store.settings.copyAfterSave)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 13))
+                            .font(GazeTheme.font(size: 13))
 
                         Toggle("Downscale 1×", isOn: $store.settings.resizeRetina1x)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 13))
+                            .font(GazeTheme.font(size: 13))
                     }
                 }
 
                 FormRow(label: "Feedback") {
                     Toggle("Play shutter sound", isOn: $store.settings.playSound)
                         .toggleStyle(.checkbox)
-                        .font(.system(size: 13))
+                        .font(GazeTheme.font(size: 13))
                 }
             }
         }
@@ -389,7 +389,7 @@ struct PreferencesRootView: View {
 
             HStack {
                 Text("Click a shortcut to record · Esc cancels · ⌫ clears")
-                    .font(.system(size: 11.5))
+                    .font(GazeTheme.font(size: 11.5))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Reset Defaults") {
@@ -418,7 +418,7 @@ struct PreferencesRootView: View {
                             }
                         }
                         Text("Required by ScreenCaptureKit to capture pixels and snap windows.")
-                            .font(.system(size: 11.5))
+                            .font(GazeTheme.font(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -439,7 +439,7 @@ struct PreferencesRootView: View {
                             }
                         }
                         Text("Enables automatic mouse-wheel scrolling during Scrolling Capture. Without it, you can still scroll manually.")
-                            .font(.system(size: 11.5))
+                            .font(GazeTheme.font(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -464,7 +464,7 @@ struct PreferencesRootView: View {
                 .fill(granted ? Color.green : (optionalLabel != nil ? Color.orange : Color.red))
                 .frame(width: 8, height: 8)
             Text(granted ? "Granted" : (optionalLabel ?? "Not Granted"))
-                .font(.system(size: 12.5, weight: .medium))
+                .font(GazeTheme.font(size: 12.5, weight: .medium))
                 .foregroundStyle(.primary)
         }
     }
@@ -481,9 +481,9 @@ struct PreferencesRootView: View {
                         .frame(width: 56, height: 56)
                 }
                 Text("Gaze")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(GazeTheme.font(size: 16, weight: .semibold))
                 Text("Version \(appVersion) · Native Screenshot, Scrolling & OCR")
-                    .font(.system(size: 12))
+                    .font(GazeTheme.font(size: 12))
                     .foregroundStyle(.secondary)
             }
             .padding(.top, 2)
@@ -511,7 +511,7 @@ struct PreferencesRootView: View {
                 if confirmResetAll {
                     HStack(spacing: 8) {
                         Text("Reset all settings?")
-                            .font(.system(size: 12))
+                            .font(GazeTheme.font(size: 12))
                             .foregroundStyle(.secondary)
                         Button("Cancel") { confirmResetAll = false }
                             .controlSize(.small)
@@ -567,7 +567,7 @@ private struct FormRow<Content: View>: View {
     var body: some View {
         HStack(alignment: alignment, spacing: 14) {
             Text(label)
-                .font(.system(size: 13))
+                .font(GazeTheme.font(size: 13))
                 .foregroundStyle(.primary)
                 .frame(width: 170, alignment: .trailing)
                 .padding(.top, alignment == .top ? 1 : 0)
@@ -592,7 +592,7 @@ private struct NativeToolbarTabButton: View {
                 KubaiIconView(name: tab.icon, size: 20, strokeWidth: isSelected ? 1.85 : 1.55)
                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                 Text(tab.rawValue)
-                    .font(.system(size: 11, weight: isSelected ? .medium : .regular))
+                    .font(GazeTheme.font(size: 11, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
             }
             .frame(width: 78, height: 52)
@@ -632,7 +632,7 @@ private struct NativeRadioOption: View {
                     }
                 }
                 Text(title)
-                    .font(.system(size: 13))
+                    .font(GazeTheme.font(size: 13))
                     .foregroundStyle(.primary)
             }
         }
@@ -661,15 +661,15 @@ private struct HotkeyRecorderControl: View {
                 HStack(spacing: 4) {
                     if isRecording {
                         Text("Press shortcut…")
-                            .font(.system(size: 12))
+                            .font(GazeTheme.font(size: 12))
                             .foregroundStyle(Color.accentColor)
                     } else if shortcut.trimmingCharacters(in: .whitespaces).isEmpty {
                         Text("Click to record")
-                            .font(.system(size: 12))
+                            .font(GazeTheme.font(size: 12))
                             .foregroundStyle(.tertiary)
                     } else {
                         Text(Self.displayString(for: shortcut))
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(GazeTheme.font(size: 12.5, weight: .medium))
                             .foregroundStyle(.primary)
                     }
                 }
