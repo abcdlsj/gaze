@@ -68,14 +68,20 @@ enum GazeTheme {
 
     /// Preferences content canvas
     static let windowBgNS = adaptive(
-        light: srgb(248, 248, 250),   // #F8F8FA soft ceramic
-        dark: srgb(26, 26, 29)        // #1A1A1D deep graphite
+        light: srgb(242, 243, 246),   // #F2F3F6 cool alabaster
+        dark: srgb(22, 22, 26)        // #16161A deep anodized graphite
+    )
+
+    /// Preferences canvas bottom tone (subtle optical depth gradient)
+    static let windowBgBottomNS = adaptive(
+        light: srgb(235, 236, 241),   // #EBECL1
+        dark: srgb(17, 17, 21)        // #111115
     )
 
     /// Preferences unified top header / sidebar tint fallback
     static let headerBgNS = adaptive(
-        light: srgb(241, 241, 244),   // #F1F1F4 satin neutral
-        dark: srgb(22, 22, 25)        // #161619
+        light: srgb(246, 246, 248, 0.84),
+        dark: srgb(28, 28, 33, 0.86)
     )
 
     /// Preferences frosted sidebar base tint
@@ -84,22 +90,22 @@ enum GazeTheme {
         dark: srgb(30, 30, 34, 0.78)
     )
 
-    /// Preferences active sidebar item surface
+    /// Preferences active tab / selection surface
     static let sidebarSelectionNS = adaptive(
-        light: srgb(255, 255, 255, 0.92),
-        dark: srgb(255, 255, 255, 0.10)
+        light: srgb(255, 255, 255, 0.96),
+        dark: srgb(255, 255, 255, 0.11)
     )
 
     /// Elevated grouped card
     static let cardBgNS = adaptive(
         light: srgb(255, 255, 255),
-        dark: srgb(35, 35, 39)        // #232327
+        dark: srgb(32, 32, 38)        // #202026 machined graphite
     )
 
-    /// Subtle nested control surface (segmented track, keycap, pill)
+    /// Subtle nested control surface (segmented track, keycap well, pill)
     static let controlBgNS = adaptive(
-        light: srgb(238, 238, 241),   // #EEEEF1
-        dark: srgb(46, 46, 51)        // #2E2E33
+        light: srgb(232, 233, 238),   // #E8E9EE
+        dark: srgb(16, 16, 20)        // #101014 recessed well
     )
 
     /// Subtle hover fill on toolbar / controls
@@ -168,6 +174,7 @@ enum GazeTheme {
     static var statusPending: Color { Color(nsColor: statusPendingNS) }
 
     static var windowBg: Color { Color(nsColor: windowBgNS) }
+    static var windowBgBottom: Color { Color(nsColor: windowBgBottomNS) }
     static var headerBg: Color { Color(nsColor: headerBgNS) }
     static var sidebarBg: Color { Color(nsColor: sidebarBgNS) }
     static var sidebarSelection: Color { Color(nsColor: sidebarSelectionNS) }

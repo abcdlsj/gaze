@@ -7,7 +7,8 @@ final class PreferencesWindowController {
     private var window: NSWindow?
     private let store: SettingsStore
 
-    nonisolated static let windowSize = NSSize(width: 620, height: 440)
+    nonisolated static let windowWidth: CGFloat = 520
+    nonisolated static let windowSize = NSSize(width: windowWidth, height: PrefTab.general.preferredHeight)
 
     init(store: SettingsStore) {
         self.store = store
@@ -20,9 +21,9 @@ final class PreferencesWindowController {
             return
         }
 
-        let size = Self.windowSize
+        let initialSize = NSSize(width: Self.windowWidth, height: PrefTab.general.preferredHeight)
         let win = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
+            contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -34,16 +35,37 @@ final class PreferencesWindowController {
         win.isReleasedWhenClosed = false
         win.backgroundColor = GazeTheme.windowBgNS
 
-        let rootView = PreferencesRootView(store: store)
+        let rootView = PreferencesRootView(
+            store: store,
+            onPreferredHeightChange: { [weak win] newHeight in
+                guard let win else { return }
+                Self.resizeWindowKeepingTopAnchor(win, toContentHeight: newHeight, animated: true)
+            }
+        )
         let hosting = NSHostingController(rootView: rootView)
         hosting.safeAreaRegions = []
         win.contentViewController = hosting
-        win.setContentSize(size)
+        win.setContentSize(initialSize)
         win.center()
         self.window = win
 
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func resizeWindowKeepingTopAnchor(
+        _ win: NSWindow,
+        toContentHeight contentHeight: CGFloat,
+        animated: Bool
+    ) {
+        let targetContent = NSRect(origin: .zero, size: NSSize(width: windowWidth, height: contentHeight))
+        let targetFrameSize = win.frameRect(forContentRect: targetContent).size
+        var frame = win.frame
+        let dy = targetFrameSize.height - frame.height
+        guard abs(dy) > 0.5 else { return }
+        frame.origin.y -= dy
+        frame.size = targetFrameSize
+        win.setFrame(frame, display: true, animate: animated)
     }
 }
 
@@ -60,35 +82,20 @@ enum PrefTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return .settings
         case .hotkeys: return .keyboard
-        case .editor: return .sliders
+        case .editor: return .palette
         case .permissions: return .shieldCheck
-        case .about: return .info
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .general: return "Storage location, export format, and capture behavior"
-        case .hotkeys: return "Global shortcuts work across all Spaces and full-screen apps"
-        case .editor: return "Default color, stroke weight, and typography for new captures"
-        case .permissions: return "macOS privacy access required for screen capture"
-        case .about: return "Fast, native macOS screenshot and annotation tool"
-        }
-    }
-
-    /// Subtle macOS-native squircle icon badge tint (Shottr / Sequoia craft palette).
-    var badgeColor: Color {
-        switch self {
-        case .general: return Color(red: 0.28, green: 0.45, blue: 0.90)
-        case .hotkeys: return Color(red: 0.86, green: 0.50, blue: 0.12)
-        case .editor: return Color(red: 0.87, green: 0.28, blue: 0.37)
-        case .permissions: return Color(red: 0.16, green: 0.64, blue: 0.42)
-        case .about: return Color(red: 0.42, green: 0.43, blue: 0.48)
+        case .about: return .aperture
         }
     }
 
     var preferredHeight: CGFloat {
-        PreferencesWindowController.windowSize.height
+        switch self {
+        case .general: return 416
+        case .hotkeys: return 312
+        case .editor: return 406
+        case .permissions: return 296
+        case .about: return 330
+        }
     }
 }
 
@@ -102,32 +109,67 @@ struct PreferencesRootView: View {
     @State private var previewDarkCanvasOverride: Bool?
     @State private var confirmResetAll = false
 
+    private let onPreferredHeightChange: ((CGFloat) -> Void)?
+
     init(
         store: SettingsStore,
-        initialTab: PrefTab = .general
+        initialTab: PrefTab = .general,
+        onPreferredHeightChange: ((CGFloat) -> Void)? = nil
     ) {
         self.store = store
         self._selectedTab = State(initialValue: initialTab)
+        self.onPreferredHeightChange = onPreferredHeightChange
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
+        VStack(spacing: 0) {
+            unifiedToolbarHeader
 
-            Rectangle()
-                .fill(GazeTheme.borderSubtle)
-                .frame(width: 1)
+            // Dual-hairline physical seam (Shottr / macOS Pro craft)
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.55) : Color.black.opacity(0.09))
+                    .frame(height: 0.75)
+                Rectangle()
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.white.opacity(0.75))
+                    .frame(height: 0.75)
+            }
 
-            detailPane
+            // Tab Content Canvas
+            Group {
+                switch selectedTab {
+                case .general:
+                    generalSection
+                case .hotkeys:
+                    hotkeysSection
+                case .editor:
+                    editorSection
+                case .permissions:
+                    permissionsSection
+                case .about:
+                    aboutSection
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .frame(
-            width: PreferencesWindowController.windowSize.width,
-            height: PreferencesWindowController.windowSize.height
+            width: PreferencesWindowController.windowWidth,
+            height: selectedTab.preferredHeight
         )
-        .background(GazeTheme.windowBg)
+        .background(
+            LinearGradient(
+                colors: [GazeTheme.windowBg, GazeTheme.windowBgBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
         .ignoresSafeArea()
         .onChange(of: selectedTab) { _, tab in
             confirmResetAll = false
+            onPreferredHeightChange?(tab.preferredHeight)
             if tab == .permissions {
                 refreshPermissions()
             }
@@ -146,21 +188,36 @@ struct PreferencesRootView: View {
         hasAccessibility = PermissionsManager.hasAccessibility
     }
 
-    // MARK: - Frosted macOS Sidebar
+    // MARK: - Unified Frosted Top Toolbar (Shottr-grade Pro Utility Chrome)
 
-    private var sidebar: some View {
+    private var unifiedToolbarHeader: some View {
         ZStack {
-            SidebarVibrancyView()
-            GazeTheme.sidebarBg
+            HeaderVibrancyView()
+            GazeTheme.headerBg
 
-            VStack(alignment: .leading, spacing: 0) {
-                // Breathing room for macOS traffic lights (× - +)
-                Color.clear
-                    .frame(height: 40)
+            // Ultra-subtle top rim highlight in dark mode
+            if colorScheme == .dark {
+                VStack {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.06))
+                        .frame(height: 0.75)
+                    Spacer()
+                }
+            }
 
-                VStack(spacing: 2.5) {
+            VStack(spacing: 6) {
+                // Quiet title aligned with macOS traffic lights
+                Text("Gaze")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .tracking(0.1)
+                    .foregroundStyle(GazeTheme.inkSecondary)
+                    .frame(height: 18)
+                    .padding(.top, 7)
+
+                // Centered icon-above-label precision toolbar tabs
+                HStack(spacing: 4) {
                     ForEach(PrefTab.allCases) { tab in
-                        SidebarNavItem(
+                        ToolbarTabButton(
                             tab: tab,
                             isSelected: selectedTab == tab
                         ) {
@@ -170,198 +227,135 @@ struct PreferencesRootView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 10)
-
-                Spacer()
-
-                Rectangle()
-                    .fill(GazeTheme.borderSubtle)
-                    .frame(height: 1)
-                    .padding(.horizontal, 12)
-
-                // Quiet brand lockup at sidebar footer
-                HStack(spacing: 9) {
-                    GazeMiniMark(size: 24)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Gaze")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(GazeTheme.inkPrimary)
-                        Text("v\(appVersion)")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(GazeTheme.inkTertiary)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.bottom, 9)
             }
         }
-        .frame(width: 178)
-    }
-
-    // MARK: - Detail Pane
-
-    private var detailPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Clean page header
-            VStack(alignment: .leading, spacing: 3) {
-                Text(selectedTab == .about ? "About Gaze" : selectedTab.rawValue)
-                    .font(.system(size: 16.5, weight: .semibold))
-                    .tracking(-0.2)
-                    .foregroundStyle(GazeTheme.inkPrimary)
-                Text(selectedTab.subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(GazeTheme.inkSecondary)
-            }
-            .padding(.top, 22)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 16)
-
-            // Tab body
-            Group {
-                switch selectedTab {
-                case .general:
-                    generalSection
-                case .hotkeys:
-                    hotkeysSection
-                case .editor:
-                    editorSection
-                case .permissions:
-                    permissionsSection
-                case .about:
-                    aboutSection
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(GazeTheme.windowBg)
+        .frame(height: 82)
     }
 
     // MARK: - General Tab
 
     private var generalSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel("Storage & Export")
+        VStack(spacing: 12) {
+            // Card 1: Storage & Export Format
+            CraftCard {
+                VStack(spacing: 0) {
+                    // Inline Save Folder Row
+                    HStack(spacing: 8) {
+                        Text("Save Folder")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GazeTheme.inkPrimary)
 
-                SettingsCard {
-                    VStack(spacing: 0) {
-                        // Screenshots Folder
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack(spacing: 8) {
-                                Text("Screenshots Folder")
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(GazeTheme.inkPrimary)
-                                Spacer()
-                                SubtleActionButton(title: "Change…") {
-                                    chooseFolder()
-                                }
-                            }
+                        Spacer(minLength: 6)
 
-                            Button {
-                                let url = store.ensureScreenshotsDirectory()
-                                NSWorkspace.shared.open(url)
-                            } label: {
-                                HStack(spacing: 7) {
-                                    KubaiIconView(name: .folderOpen, size: 12.5, strokeWidth: 1.7)
-                                        .foregroundStyle(GazeTheme.inkSecondary)
-                                    Text(abbreviatedPath(store.settings.screenshotsFolder))
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(GazeTheme.inkSecondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Spacer(minLength: 4)
-                                    Text("Reveal")
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .foregroundStyle(GazeTheme.inkTertiary)
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                        .fill(GazeTheme.controlBg.opacity(0.65))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                        .stroke(GazeTheme.borderSubtle, lineWidth: 0.75)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .help("Reveal screenshots folder in Finder")
-                        }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 10)
-
-                        cardDivider
-
-                        // Save Format
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Save Format")
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(GazeTheme.inkPrimary)
-                                Text(store.settings.saveFormat == .png
-                                     ? "Always save lossless PNG files"
-                                     : "Auto-pick PNG or JPEG by image content")
-                                    .font(.system(size: 11))
+                        Button {
+                            let url = store.ensureScreenshotsDirectory()
+                            NSWorkspace.shared.open(url)
+                        } label: {
+                            HStack(spacing: 5.5) {
+                                KubaiIconView(name: .folderOpen, size: 12, strokeWidth: 1.75)
+                                    .foregroundStyle(GazeTheme.accent)
+                                Text(abbreviatedPath(store.settings.screenshotsFolder))
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(GazeTheme.inkSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
-                            Spacer(minLength: 8)
-                            SegmentedFormatControl(selection: $store.settings.saveFormat)
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 4.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(GazeTheme.controlBg.opacity(colorScheme == .dark ? 0.75 : 0.65))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(GazeTheme.borderSubtle, lineWidth: 0.75)
+                            )
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 9.5)
+                        .buttonStyle(.plain)
+                        .help("Click to reveal screenshots folder in Finder")
+
+                        TactileButton(title: "Change…") {
+                            chooseFolder()
+                        }
                     }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10.5)
+
+                    cardDivider
+
+                    // Visual Dual-Card Save Format Selector
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Image Format")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GazeTheme.inkPrimary)
+
+                        HStack(spacing: 8) {
+                            FormatOptionTile(
+                                title: "PNG",
+                                badge: "LOSSLESS",
+                                detail: "Crisp pixels & alpha",
+                                isSelected: store.settings.saveFormat == .png
+                            ) {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    store.settings.saveFormat = .png
+                                }
+                            }
+
+                            FormatOptionTile(
+                                title: "Auto",
+                                badge: "SMART",
+                                detail: "PNG for UI, JPEG for photos",
+                                isSelected: store.settings.saveFormat == .auto
+                            ) {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    store.settings.saveFormat = .auto
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel("Behavior")
-
-                SettingsCard {
-                    VStack(spacing: 0) {
-                        toggleRow(
-                            title: "Downscale Retina to 1×",
-                            subtitle: "Export logical 1× pixels instead of 2× Retina",
-                            isOn: $store.settings.resizeRetina1x
-                        )
-                        cardDivider
-                        toggleRow(
-                            title: "Copy to clipboard on save",
-                            subtitle: "Also place the image on the clipboard when saving",
-                            isOn: $store.settings.copyAfterSave
-                        )
-                        cardDivider
-                        toggleRow(
-                            title: "Sound feedback",
-                            subtitle: "Play a subtle cue after copy, save, or pin",
-                            isOn: $store.settings.playSound
-                        )
-                    }
+            // Card 2: Capture Behavior
+            CraftCard {
+                VStack(spacing: 0) {
+                    toggleRow(
+                        title: "Downscale Retina to 1×",
+                        hint: "Export logical 1× pixels",
+                        isOn: $store.settings.resizeRetina1x
+                    )
+                    cardDivider
+                    toggleRow(
+                        title: "Copy to clipboard on save",
+                        hint: "Keep image ready to paste",
+                        isOn: $store.settings.copyAfterSave
+                    )
+                    cardDivider
+                    toggleRow(
+                        title: "Sound feedback",
+                        hint: "Subtle shutter & action cues",
+                        isOn: $store.settings.playSound
+                    )
                 }
             }
         }
     }
 
-    private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+    private func toggleRow(title: String, hint: String, isOn: Binding<Bool>) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 1.5) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(GazeTheme.inkPrimary)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(GazeTheme.inkSecondary)
+                Text(hint)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(GazeTheme.inkTertiary)
             }
             Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(GazeTheme.accent)
+            TactileSwitch(isOn: isOn)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 9)
@@ -370,39 +364,35 @@ struct PreferencesRootView: View {
     // MARK: - Shortcuts Tab
 
     private var hotkeysSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel("Global Hotkeys")
-
-                SettingsCard {
-                    VStack(spacing: 0) {
-                        hotkeyRow(
-                            icon: .crop,
-                            title: "Capture Area & Annotate",
-                            subtitle: "Snap windows or drag to select region",
-                            shortcut: $store.settings.hotkeys.captureArea
-                        )
-                        cardDivider
-                        hotkeyRow(
-                            icon: .monitor,
-                            title: "Capture Fullscreen",
-                            subtitle: "Freeze active display immediately",
-                            shortcut: $store.settings.hotkeys.captureFullscreen
-                        )
-                        cardDivider
-                        hotkeyRow(
-                            icon: .pin,
-                            title: "Pin Clipboard Image",
-                            subtitle: "Float clipboard image on screen",
-                            shortcut: $store.settings.hotkeys.openClipboard
-                        )
-                    }
+        VStack(spacing: 10) {
+            CraftCard {
+                VStack(spacing: 0) {
+                    hotkeyRow(
+                        icon: .crop,
+                        title: "Capture Area",
+                        hint: "Drag region or snap window",
+                        shortcut: $store.settings.hotkeys.captureArea
+                    )
+                    cardDivider
+                    hotkeyRow(
+                        icon: .monitor,
+                        title: "Capture Fullscreen",
+                        hint: "Freeze active display",
+                        shortcut: $store.settings.hotkeys.captureFullscreen
+                    )
+                    cardDivider
+                    hotkeyRow(
+                        icon: .pin,
+                        title: "Pin Clipboard",
+                        hint: "Float image above windows",
+                        shortcut: $store.settings.hotkeys.openClipboard
+                    )
                 }
             }
 
             HStack(spacing: 8) {
-                Text("Click a field to record · Esc cancels · Delete clears")
-                    .font(.system(size: 11))
+                Text("Click a field to record · Esc cancels · ⌫ clears")
+                    .font(.system(size: 10.5))
                     .foregroundStyle(GazeTheme.inkTertiary)
                 Spacer()
                 Button("Reset Defaults") {
@@ -419,39 +409,45 @@ struct PreferencesRootView: View {
     private func hotkeyRow(
         icon: KubaiIconName,
         title: String,
-        subtitle: String,
+        hint: String,
         shortcut: Binding<String>
     ) -> some View {
         HStack(spacing: 11) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(GazeTheme.controlBg.opacity(0.85))
+                    .fill(GazeTheme.controlBg.opacity(colorScheme == .dark ? 0.85 : 0.72))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(GazeTheme.borderSubtle, lineWidth: 0.5)
+                    )
                     .frame(width: 28, height: 28)
-                KubaiIconView(name: icon, size: 14, strokeWidth: 1.7)
+                KubaiIconView(name: icon, size: 13.5, strokeWidth: 1.75)
                     .foregroundStyle(GazeTheme.inkSecondary)
             }
 
-            VStack(alignment: .leading, spacing: 1.5) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(GazeTheme.inkPrimary)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(GazeTheme.inkSecondary)
+                Text(hint)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(GazeTheme.inkTertiary)
             }
+
             Spacer(minLength: 8)
+
             HotkeyRecorderControl(shortcut: shortcut)
         }
         .padding(.horizontal, 13)
-        .padding(.vertical, 10.5)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Annotation Tab
 
     private var editorSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Live miniature studio preview
-            AnnotationStylePreviewCard(
+        VStack(spacing: 12) {
+            // Shottr-inspired Optical Wallpaper Studio Preview
+            AnnotationStudioPreview(
                 colorHex: store.settings.editor.defaultColorHex,
                 strokeWidth: store.settings.editor.strokeWidth,
                 fontSize: store.settings.editor.fontSize,
@@ -461,152 +457,146 @@ struct PreferencesRootView: View {
                 )
             )
 
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel("Default Style")
-
-                SettingsCard {
-                    VStack(spacing: 0) {
-                        // Default Color
-                        HStack(spacing: 10) {
-                            Text("Accent Color")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Spacer()
-                            HStack(spacing: 6) {
-                                ForEach(AnnotationColor.palette, id: \.hex) { swatch in
-                                    let isSelected = store.settings.editor.defaultColorHex
-                                        .caseInsensitiveCompare(swatch.hex) == .orderedSame
-                                    let isWhite = swatch.hex.caseInsensitiveCompare("#FFFFFF") == .orderedSame
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.14)) {
-                                            store.settings.editor.defaultColorHex = swatch.hex
-                                        }
-                                    } label: {
-                                        ZStack {
-                                            if isSelected {
-                                                Circle()
-                                                    .stroke(
-                                                        isWhite ? GazeTheme.inkPrimary.opacity(0.6) : Color(nsColor: swatch.nsColor),
-                                                        lineWidth: 1.75
-                                                    )
-                                                    .frame(width: 22, height: 22)
-                                            }
+            CraftCard {
+                VStack(spacing: 0) {
+                    // Color Wells
+                    HStack(spacing: 10) {
+                        Text("Color")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GazeTheme.inkPrimary)
+                        Spacer()
+                        HStack(spacing: 7) {
+                            ForEach(AnnotationColor.palette, id: \.hex) { swatch in
+                                let isSelected = store.settings.editor.defaultColorHex
+                                    .caseInsensitiveCompare(swatch.hex) == .orderedSame
+                                let isWhite = swatch.hex.caseInsensitiveCompare("#FFFFFF") == .orderedSame
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.14)) {
+                                        store.settings.editor.defaultColorHex = swatch.hex
+                                    }
+                                } label: {
+                                    ZStack {
+                                        if isSelected {
                                             Circle()
-                                                .fill(Color(nsColor: swatch.nsColor))
-                                                .frame(width: 15.5, height: 15.5)
-                                                .overlay(
-                                                    Circle()
-                                                        .stroke(Color.black.opacity(isWhite ? 0.22 : 0.14), lineWidth: 0.75)
+                                                .stroke(
+                                                    isWhite ? GazeTheme.inkPrimary.opacity(0.65) : Color(nsColor: swatch.nsColor),
+                                                    lineWidth: 1.75
                                                 )
+                                                .frame(width: 23, height: 23)
                                         }
-                                        .frame(width: 22, height: 22)
-                                        .contentShape(Circle())
+                                        Circle()
+                                            .fill(Color(nsColor: swatch.nsColor))
+                                            .overlay(
+                                                Circle()
+                                                    .fill(
+                                                        LinearGradient(
+                                                            colors: [Color.white.opacity(0.28), Color.clear],
+                                                            startPoint: .top,
+                                                            endPoint: .center
+                                                        )
+                                                    )
+                                            )
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(Color.black.opacity(isWhite ? 0.22 : 0.18), lineWidth: 0.6)
+                                            )
+                                            .frame(width: 16, height: 16)
                                     }
-                                    .buttonStyle(.plain)
-                                    .help(swatch.name)
+                                    .frame(width: 23, height: 23)
+                                    .contentShape(Circle())
                                 }
+                                .buttonStyle(.plain)
+                                .help(swatch.name)
                             }
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 10)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
 
-                        cardDivider
+                    cardDivider
 
-                        // Default Stroke Width
-                        HStack(spacing: 10) {
-                            Text("Stroke Width")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Spacer()
-                            HStack(spacing: 4) {
-                                ForEach([2.0, 3.0, 5.0, 8.0], id: \.self) { w in
-                                    let active = abs(store.settings.editor.strokeWidth - w) < 0.5
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.12)) {
-                                            store.settings.editor.strokeWidth = w
-                                        }
-                                    } label: {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                .fill(active ? GazeTheme.cardBg : Color.clear)
-                                                .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 1.5, x: 0, y: 0.5)
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                        .stroke(active ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
-                                                )
-                                                .frame(width: 30, height: 24)
-                                            Capsule()
-                                                .fill(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary.opacity(0.75))
-                                                .frame(width: 14, height: min(7.5, max(2.0, w * 0.85)))
-                                        }
+                    // Stroke Width
+                    HStack(spacing: 10) {
+                        Text("Stroke")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GazeTheme.inkPrimary)
+                        Spacer()
+                        HStack(spacing: 3) {
+                            ForEach([2.0, 3.0, 5.0, 8.0], id: \.self) { w in
+                                let active = abs(store.settings.editor.strokeWidth - w) < 0.5
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.12)) {
+                                        store.settings.editor.strokeWidth = w
                                     }
-                                    .buttonStyle(.plain)
-                                    .help("\(Int(w)) px")
+                                } label: {
+                                    ZStack {
+                                        TactileSegmentPill(active: active)
+                                            .frame(width: 34, height: 24)
+                                        Capsule()
+                                            .fill(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary.opacity(0.7))
+                                            .frame(width: 15, height: min(7.0, max(2.0, w * 0.8)))
+                                    }
                                 }
+                                .buttonStyle(.plain)
+                                .help("\(Int(w)) px")
                             }
-                            .padding(2.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(GazeTheme.controlBg)
-                            )
-
-                            Text("\(Int(store.settings.editor.strokeWidth)) px")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(GazeTheme.inkSecondary)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 40, alignment: .trailing)
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 9)
+                        .padding(2.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .fill(GazeTheme.controlBg)
+                        )
 
-                        cardDivider
+                        Text("\(Int(store.settings.editor.strokeWidth)) px")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(GazeTheme.inkSecondary)
+                            .monospacedDigit()
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
 
-                        // Default Font Size
-                        HStack(spacing: 10) {
-                            Text("Font Size")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                            Spacer()
-                            HStack(spacing: 4) {
-                                ForEach([(label: "S", size: 13.0), (label: "M", size: 16.0), (label: "L", size: 22.0), (label: "XL", size: 30.0)], id: \.size) { item in
-                                    let active = abs(store.settings.editor.fontSize - item.size) < 1.0
-                                    Button {
-                                        withAnimation(.easeOut(duration: 0.12)) {
-                                            store.settings.editor.fontSize = item.size
-                                        }
-                                    } label: {
+                    cardDivider
+
+                    // Font Size
+                    HStack(spacing: 10) {
+                        Text("Text Size")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(GazeTheme.inkPrimary)
+                        Spacer()
+                        HStack(spacing: 3) {
+                            ForEach([(label: "S", size: 13.0), (label: "M", size: 16.0), (label: "L", size: 22.0), (label: "XL", size: 30.0)], id: \.size) { item in
+                                let active = abs(store.settings.editor.fontSize - item.size) < 1.0
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.12)) {
+                                        store.settings.editor.fontSize = item.size
+                                    }
+                                } label: {
+                                    ZStack {
+                                        TactileSegmentPill(active: active)
+                                            .frame(width: 34, height: 24)
                                         Text(item.label)
                                             .font(.system(size: 11, weight: active ? .semibold : .medium))
                                             .foregroundStyle(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
-                                            .frame(width: 30, height: 24)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                    .fill(active ? GazeTheme.cardBg : Color.clear)
-                                                    .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 1.5, x: 0, y: 0.5)
-                                            )
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                    .stroke(active ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
-                                            )
                                     }
-                                    .buttonStyle(.plain)
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .padding(2.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(GazeTheme.controlBg)
-                            )
-
-                            Text("\(Int(store.settings.editor.fontSize)) pt")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(GazeTheme.inkSecondary)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .frame(width: 40, alignment: .trailing)
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 9)
+                        .padding(2.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .fill(GazeTheme.controlBg)
+                        )
+
+                        Text("\(Int(store.settings.editor.fontSize)) pt")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(GazeTheme.inkSecondary)
+                            .monospacedDigit()
+                            .frame(width: 38, alignment: .trailing)
                     }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
                 }
             }
         }
@@ -615,38 +605,34 @@ struct PreferencesRootView: View {
     // MARK: - Permissions Tab
 
     private var permissionsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel("System Access")
+        VStack(spacing: 10) {
+            CraftCard {
+                VStack(spacing: 0) {
+                    permissionRow(
+                        title: "Screen Recording",
+                        hint: "Required by ScreenCaptureKit to capture pixels and snap windows.",
+                        granted: hasScreenRecording,
+                        isOptional: false
+                    ) {
+                        PermissionsManager.openScreenRecordingSettings()
+                    }
 
-                SettingsCard {
-                    VStack(spacing: 0) {
-                        permissionRow(
-                            title: "Screen Recording",
-                            subtitle: "Required by ScreenCaptureKit to capture pixels and snap windows.",
-                            granted: hasScreenRecording,
-                            isOptional: false
-                        ) {
-                            PermissionsManager.openScreenRecordingSettings()
-                        }
+                    cardDivider
 
-                        cardDivider
-
-                        permissionRow(
-                            title: "Accessibility",
-                            subtitle: "Optional — reserved for upcoming scrolling capture auto-scroll.",
-                            granted: hasAccessibility,
-                            isOptional: true
-                        ) {
-                            PermissionsManager.openAccessibilitySettings()
-                        }
+                    permissionRow(
+                        title: "Accessibility",
+                        hint: "Optional — reserved for upcoming scrolling capture auto-scroll.",
+                        granted: hasAccessibility,
+                        isOptional: true
+                    ) {
+                        PermissionsManager.openAccessibilitySettings()
                     }
                 }
             }
 
             HStack {
-                Text("Status refreshes automatically when returning to Gaze.")
-                    .font(.system(size: 11))
+                Text("Refreshes automatically when returning to Gaze")
+                    .font(.system(size: 10.5))
                     .foregroundStyle(GazeTheme.inkTertiary)
                 Spacer()
                 Button("Refresh") {
@@ -662,7 +648,7 @@ struct PreferencesRootView: View {
 
     private func permissionRow(
         title: String,
-        subtitle: String,
+        hint: String,
         granted: Bool,
         isOptional: Bool,
         action: @escaping () -> Void
@@ -674,9 +660,13 @@ struct PreferencesRootView: View {
         return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(tone.opacity(0.12))
+                    .fill(tone.opacity(colorScheme == .dark ? 0.16 : 0.11))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(tone.opacity(0.22), lineWidth: 0.5)
+                    )
                     .frame(width: 32, height: 32)
-                KubaiIconView(name: granted ? .shieldCheck : .shieldAlert, size: 16, strokeWidth: 1.75)
+                KubaiIconView(name: granted ? .shieldCheck : .shieldAlert, size: 15.5, strokeWidth: 1.75)
                     .foregroundStyle(tone)
             }
 
@@ -685,18 +675,25 @@ struct PreferencesRootView: View {
                     Text(title)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(GazeTheme.inkPrimary)
-                    Text(granted ? "Granted" : (isOptional ? "Optional" : "Required"))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(tone)
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(tone.opacity(0.12))
-                        )
+
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(tone)
+                            .frame(width: 5, height: 5)
+                        Text(granted ? "Granted" : (isOptional ? "Optional" : "Required"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(tone)
+                    }
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill(tone.opacity(colorScheme == .dark ? 0.16 : 0.11))
+                    )
                 }
-                Text(subtitle)
-                    .font(.system(size: 11))
+
+                Text(hint)
+                    .font(.system(size: 10.5))
                     .foregroundStyle(GazeTheme.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -704,103 +701,123 @@ struct PreferencesRootView: View {
             Spacer(minLength: 8)
 
             if !granted {
-                SubtleActionButton(title: "Open Settings", action: action)
+                TactileButton(title: "Open Settings", action: action)
             }
         }
         .padding(.horizontal, 13)
-        .padding(.vertical, 12)
+        .padding(.vertical, 12.5)
     }
 
     // MARK: - About Tab
 
     private var aboutSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SettingsCard {
+        VStack(spacing: 12) {
+            CraftCard {
                 HStack(spacing: 14) {
-                    GazeMiniMark(size: 46)
+                    ZStack {
+                        // Subtle concentric optical halo
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        GazeTheme.accent.opacity(colorScheme == .dark ? 0.24 : 0.14),
+                                        Color.clear
+                                    ],
+                                    center: .center,
+                                    startRadius: 6,
+                                    endRadius: 34
+                                )
+                            )
+                            .frame(width: 64, height: 64)
+                        GazeMiniMark(size: 46)
+                    }
+                    .frame(width: 54, height: 54)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 7) {
                             Text("Gaze")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
+                                .tracking(-0.2)
                                 .foregroundStyle(GazeTheme.inkPrimary)
                             Text("v\(appVersion)")
-                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(GazeTheme.inkSecondary)
-                                .padding(.horizontal, 6.5)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(
                                     Capsule()
                                         .fill(GazeTheme.controlBg)
                                 )
+                                .overlay(
+                                    Capsule()
+                                        .stroke(GazeTheme.borderSubtle, lineWidth: 0.5)
+                                )
                         }
-                        Text("Built with Swift, AppKit & ScreenCaptureKit for macOS 14+.")
+                        Text("Precision screenshot & annotation for macOS 14+.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(GazeTheme.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Native Swift · AppKit · ScreenCaptureKit")
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(GazeTheme.inkTertiary)
                     }
                     Spacer()
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 14)
+                .padding(.vertical, 13)
             }
 
-            VStack(alignment: .leading, spacing: 5) {
-                SectionLabel("Configuration")
-
-                SettingsCard {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Settings File")
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(GazeTheme.inkPrimary)
-                                Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(GazeTheme.inkSecondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            Spacer(minLength: 8)
-                            SubtleActionButton(title: "Reveal") {
-                                let url = SettingsStore.defaultFileURL
-                                NSWorkspace.shared.activateFileViewerSelecting([url])
-                            }
+            CraftCard {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            Text("Settings File")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(GazeTheme.inkPrimary)
+                            Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(GazeTheme.inkTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 10)
-
-                        cardDivider
-
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Reset Preferences")
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(GazeTheme.inkPrimary)
-                                Text("Restore all settings and shortcuts to defaults")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(GazeTheme.inkSecondary)
-                            }
-                            Spacer(minLength: 8)
-                            if confirmResetAll {
-                                HStack(spacing: 6) {
-                                    SubtleActionButton(title: "Cancel") {
-                                        confirmResetAll = false
-                                    }
-                                    DestructiveActionButton(title: "Confirm Reset") {
-                                        store.settings = AppSettings()
-                                        confirmResetAll = false
-                                    }
-                                }
-                            } else {
-                                SubtleActionButton(title: "Reset…") {
-                                    confirmResetAll = true
-                                }
-                            }
+                        Spacer(minLength: 8)
+                        TactileButton(title: "Reveal") {
+                            let url = SettingsStore.defaultFileURL
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 10)
                     }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+
+                    cardDivider
+
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1.5) {
+                            Text("Reset Preferences")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(GazeTheme.inkPrimary)
+                            Text("Restore all settings and shortcuts to defaults")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(GazeTheme.inkTertiary)
+                        }
+                        Spacer(minLength: 8)
+                        if confirmResetAll {
+                            HStack(spacing: 6) {
+                                TactileButton(title: "Cancel") {
+                                    confirmResetAll = false
+                                }
+                                DestructiveActionButton(title: "Confirm Reset") {
+                                    store.settings = AppSettings()
+                                    confirmResetAll = false
+                                }
+                            }
+                        } else {
+                            TactileButton(title: "Reset…") {
+                                confirmResetAll = true
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
                 }
             }
         }
@@ -811,7 +828,7 @@ struct PreferencesRootView: View {
     private var cardDivider: some View {
         Rectangle()
             .fill(GazeTheme.borderSubtle)
-            .frame(height: 1)
+            .frame(height: 0.75)
             .padding(.leading, 13)
     }
 
@@ -834,12 +851,12 @@ struct PreferencesRootView: View {
     }
 }
 
-// MARK: - Sidebar Vibrancy & Navigation Components
+// MARK: - Unified Top Toolbar Components
 
-private struct SidebarVibrancyView: NSViewRepresentable {
+private struct HeaderVibrancyView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = .sidebar
+        view.material = .headerView
         view.blendingMode = .behindWindow
         view.state = .followsWindowActiveState
         return view
@@ -848,7 +865,8 @@ private struct SidebarVibrancyView: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-private struct SidebarNavItem: View {
+private struct ToolbarTabButton: View {
+    @Environment(\.colorScheme) private var colorScheme
     let tab: PrefTab
     let isSelected: Bool
     let action: () -> Void
@@ -856,134 +874,256 @@ private struct SidebarNavItem: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 9) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? LinearGradient(
-                                    colors: [tab.badgeColor.opacity(0.95), tab.badgeColor],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                : LinearGradient(
-                                    colors: [tab.badgeColor.opacity(0.14), tab.badgeColor.opacity(0.14)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                .strokeBorder(
-                                    isSelected ? Color.white.opacity(0.24) : tab.badgeColor.opacity(0.18),
-                                    lineWidth: 0.5
-                                )
-                        )
-                        .frame(width: 21, height: 21)
-
-                    KubaiIconView(name: tab.icon, size: 11.5, strokeWidth: isSelected ? 1.9 : 1.7)
-                        .foregroundStyle(isSelected ? Color.white : tab.badgeColor)
-                }
+            VStack(spacing: 3.5) {
+                KubaiIconView(name: tab.icon, size: 17.5, strokeWidth: isSelected ? 1.85 : 1.55)
+                    .foregroundStyle(isSelected ? GazeTheme.accent : GazeTheme.inkSecondary)
 
                 Text(tab.rawValue)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
-
-                Spacer()
             }
-            .padding(.horizontal, 8)
-            .frame(height: 33)
+            .frame(width: 82, height: 46)
             .background(
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         isSelected
-                            ? GazeTheme.sidebarSelection
-                            : (isHovered ? Color(nsColor: GazeTheme.hoverFillNS) : Color.clear)
+                            ? (colorScheme == .dark
+                                ? AnyShapeStyle(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.13), Color.white.opacity(0.07)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                : AnyShapeStyle(
+                                    LinearGradient(
+                                        colors: [Color.white, Color(red: 0.975, green: 0.978, blue: 0.99)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                ))
+                            : AnyShapeStyle(isHovered ? Color(nsColor: GazeTheme.hoverFillNS) : Color.clear)
                     )
-                    .shadow(color: isSelected ? Color.black.opacity(0.06) : .clear, radius: 2, x: 0, y: 0.8)
+                    .shadow(
+                        color: isSelected
+                            ? (colorScheme == .dark ? Color.black.opacity(0.32) : Color.black.opacity(0.07))
+                            : .clear,
+                        radius: isSelected ? 2.5 : 0,
+                        x: 0,
+                        y: isSelected ? 1 : 0
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .stroke(isSelected ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.75)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        isSelected
+                            ? LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.18), Color.white.opacity(0.05)]
+                                    : [Color.black.opacity(0.06), Color.black.opacity(0.10)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            : LinearGradient(colors: [.clear], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 0.75
+                    )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
     }
 }
 
-private struct GazeMiniMark: View {
-    let size: CGFloat
+// MARK: - Anodized / Porcelain Crafted Surfaces & Controls
 
-    var body: some View {
-        let radius = size * 0.24
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 0.14, green: 0.15, blue: 0.18), Color(red: 0.08, green: 0.09, blue: 0.11)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
-                )
-                .shadow(color: Color.black.opacity(0.16), radius: 3, x: 0, y: 1.5)
-
-            KubaiIconView(name: .aperture, size: size * 0.56, strokeWidth: 1.75)
-                .foregroundStyle(Color.white.opacity(0.95))
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-// MARK: - Reusable Crafted Subcomponents
-
-private struct SectionLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10.5, weight: .semibold))
-            .tracking(0.55)
-            .foregroundStyle(GazeTheme.inkTertiary)
-            .padding(.leading, 4)
-    }
-}
-
-private struct SettingsCard<Content: View>: View {
+private struct CraftCard<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         content()
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(GazeTheme.cardBg)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(
                         LinearGradient(
-                            colors: [GazeTheme.innerHighlight, .clear],
+                            colors: colorScheme == .dark
+                                ? [Color.white.opacity(0.14), Color.white.opacity(0.04)]
+                                : [Color.black.opacity(0.065), Color.black.opacity(0.085)],
                             startPoint: .top,
-                            endPoint: .center
+                            endPoint: .bottom
                         ),
-                        lineWidth: 0.5
+                        lineWidth: 0.75
                     )
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(GazeTheme.borderSubtle, lineWidth: 0.85)
+            .shadow(
+                color: colorScheme == .dark ? Color.black.opacity(0.28) : Color.black.opacity(0.045),
+                radius: colorScheme == .dark ? 5 : 3,
+                x: 0,
+                y: colorScheme == .dark ? 2 : 1.2
             )
-            .shadow(color: Color.black.opacity(0.03), radius: 2.5, x: 0, y: 1)
     }
 }
 
-private struct SubtleActionButton: View {
+private struct FormatOptionTile: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let badge: String
+    let detail: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3.5) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(GazeTheme.inkPrimary)
+
+                    Text(badge)
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .tracking(0.3)
+                        .foregroundStyle(isSelected ? GazeTheme.accent : GazeTheme.inkTertiary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? GazeTheme.accent.opacity(colorScheme == .dark ? 0.20 : 0.12) : GazeTheme.controlBg)
+                        )
+
+                    Spacer()
+
+                    ZStack {
+                        Circle()
+                            .stroke(
+                                isSelected ? GazeTheme.accent : GazeTheme.borderStrong,
+                                lineWidth: isSelected ? 1.5 : 1
+                            )
+                            .frame(width: 14, height: 14)
+                        if isSelected {
+                            Circle()
+                                .fill(GazeTheme.accent)
+                                .frame(width: 7.5, height: 7.5)
+                        }
+                    }
+                }
+
+                Text(detail)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(GazeTheme.inkSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10.5)
+            .padding(.vertical, 8.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? GazeTheme.accent.opacity(colorScheme == .dark ? 0.13 : 0.065)
+                            : (isHovered
+                                ? GazeTheme.controlBg.opacity(0.85)
+                                : GazeTheme.controlBg.opacity(colorScheme == .dark ? 0.52 : 0.45))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(
+                        isSelected ? GazeTheme.accent.opacity(0.72) : GazeTheme.borderSubtle,
+                        lineWidth: isSelected ? 1.15 : 0.75
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct TactileSwitch: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                isOn.toggle()
+            }
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule(style: .continuous)
+                    .fill(
+                        isOn
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [GazeTheme.accent, GazeTheme.accentStrong],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            : AnyShapeStyle(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(0.14)
+                                    : Color.black.opacity(0.14)
+                            )
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(
+                                isOn ? Color.white.opacity(0.18) : Color.black.opacity(colorScheme == .dark ? 0.35 : 0.08),
+                                lineWidth: 0.5
+                            )
+                    )
+                    .frame(width: 32, height: 18)
+
+                Circle()
+                    .fill(Color.white)
+                    .shadow(color: Color.black.opacity(0.24), radius: 1.5, x: 0, y: 0.8)
+                    .frame(width: 14, height: 14)
+                    .padding(2)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct TactileSegmentPill: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let active: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+            .fill(
+                active
+                    ? (colorScheme == .dark ? Color(red: 0.22, green: 0.22, blue: 0.26) : Color.white)
+                    : Color.clear
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .strokeBorder(
+                        active
+                            ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
+                            : Color.clear,
+                        lineWidth: 0.6
+                    )
+            )
+            .shadow(
+                color: active ? Color.black.opacity(colorScheme == .dark ? 0.28 : 0.09) : .clear,
+                radius: 1.5,
+                x: 0,
+                y: 0.7
+            )
+    }
+}
+
+private struct TactileButton: View {
+    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let action: () -> Void
     @State private var isHovered = false
@@ -997,13 +1137,38 @@ private struct SubtleActionButton: View {
                 .padding(.vertical, 4.5)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isHovered ? GazeTheme.controlBg : GazeTheme.cardBg)
+                        .fill(
+                            colorScheme == .dark
+                                ? LinearGradient(
+                                    colors: isHovered
+                                        ? [Color.white.opacity(0.15), Color.white.opacity(0.10)]
+                                        : [Color.white.opacity(0.10), Color.white.opacity(0.06)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                : LinearGradient(
+                                    colors: isHovered
+                                        ? [Color(red: 0.96, green: 0.965, blue: 0.98), Color(red: 0.93, green: 0.935, blue: 0.955)]
+                                        : [Color.white, Color(red: 0.97, green: 0.972, blue: 0.982)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                        )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(GazeTheme.borderStrong, lineWidth: 0.75)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color.white.opacity(0.18), Color.white.opacity(0.06)]
+                                    : [Color.black.opacity(0.10), Color.black.opacity(0.16)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.7
+                        )
                 )
-                .shadow(color: Color.black.opacity(0.03), radius: 1, x: 0, y: 0.5)
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.25 : 0.05), radius: 1, x: 0, y: 0.7)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -1032,55 +1197,45 @@ private struct DestructiveActionButton: View {
     }
 }
 
-private struct SegmentedFormatControl: View {
-    @Binding var selection: SaveFormat
-
-    private func shortLabel(for format: SaveFormat) -> String {
-        switch format {
-        case .png: return "PNG"
-        case .auto: return "Auto"
-        }
-    }
+private struct GazeMiniMark: View {
+    let size: CGFloat
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(SaveFormat.allCases, id: \.self) { fmt in
-                let active = selection == fmt
-                Button {
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        selection = fmt
-                    }
-                } label: {
-                    Text(shortLabel(for: fmt))
-                        .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? GazeTheme.inkPrimary : GazeTheme.inkSecondary)
-                        .frame(minWidth: 48)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                .fill(active ? GazeTheme.cardBg : Color.clear)
-                                .shadow(color: active ? Color.black.opacity(0.07) : .clear, radius: 1.5, x: 0, y: 0.5)
+        let radius = size * 0.24
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.16, green: 0.17, blue: 0.21), Color(red: 0.08, green: 0.09, blue: 0.12)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.28), Color.white.opacity(0.06)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.85
                         )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                                .stroke(active ? GazeTheme.borderSubtle : Color.clear, lineWidth: 0.5)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(fmt.displayName)
-            }
+                )
+                .shadow(color: Color.black.opacity(0.24), radius: 4, x: 0, y: 2)
+
+            KubaiIconView(name: .aperture, size: size * 0.56, strokeWidth: 1.75)
+                .foregroundStyle(Color.white.opacity(0.95))
         }
-        .padding(2.5)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(GazeTheme.controlBg)
-        )
+        .frame(width: size, height: size)
     }
 }
 
-/// Live miniature studio canvas showing the selected annotation color, stroke width, and font size.
-private struct AnnotationStylePreviewCard: View {
+// MARK: - Shottr-Style Optical Wallpaper Backdrop Preview
+
+/// Miniature floating screenshot framed over a Shottr-inspired aurora backdrop,
+/// previewing annotation color, stroke weight, and text size live.
+private struct AnnotationStudioPreview: View {
     let colorHex: String
     let strokeWidth: CGFloat
     let fontSize: CGFloat
@@ -1090,45 +1245,158 @@ private struct AnnotationStylePreviewCard: View {
         Color(nsColor: NSColor(hex: colorHex) ?? .systemRed)
     }
 
-    private var canvasBg: Color {
-        darkCanvas ? Color(red: 0.12, green: 0.125, blue: 0.14) : Color(red: 0.995, green: 0.995, blue: 1.0)
-    }
-
-    private var dotColor: Color {
-        darkCanvas ? Color.white.opacity(0.11) : Color.black.opacity(0.10)
+    private var isWhiteInk: Bool {
+        colorHex.caseInsensitiveCompare("#FFFFFF") == .orderedSame
     }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(canvasBg)
+            // Shottr signature optical gradient wallpaper backdrop
+            LinearGradient(
+                colors: darkCanvas
+                    ? [
+                        Color(red: 0.08, green: 0.11, blue: 0.19),
+                        Color(red: 0.12, green: 0.11, blue: 0.22),
+                        Color(red: 0.09, green: 0.10, blue: 0.14)
+                    ]
+                    : [
+                        Color(red: 0.83, green: 0.89, blue: 0.98),
+                        Color(red: 0.90, green: 0.88, blue: 0.97),
+                        Color(red: 0.95, green: 0.90, blue: 0.94)
+                    ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
 
-            // Subtle architectural dot grid
-            Canvas { ctx, size in
-                let step: CGFloat = 14
-                var y: CGFloat = step
-                while y < size.height {
-                    var x: CGFloat = step
-                    while x < size.width {
-                        ctx.fill(
-                            Path(ellipseIn: CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4)),
-                            with: .color(dotColor)
-                        )
-                        x += step
+            // Soft radial optical sheen
+            RadialGradient(
+                colors: [
+                    (darkCanvas ? Color(red: 0.32, green: 0.50, blue: 0.96) : Color.white)
+                        .opacity(darkCanvas ? 0.22 : 0.45),
+                    Color.clear
+                ],
+                center: .topLeading,
+                startRadius: 10,
+                endRadius: 240
+            )
+
+            // Floating miniature app window screenshot
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(darkCanvas ? Color(red: 0.12, green: 0.125, blue: 0.15) : Color.white)
+                    .shadow(color: Color.black.opacity(darkCanvas ? 0.48 : 0.16), radius: 12, x: 0, y: 6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                darkCanvas ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
+                                lineWidth: 0.75
+                            )
+                    )
+
+                // Subtle mock UI chrome & skeleton inside the miniature screenshot
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4.5) {
+                        Circle().fill(Color.red.opacity(0.75)).frame(width: 6, height: 6)
+                        Circle().fill(Color.yellow.opacity(0.80)).frame(width: 6, height: 6)
+                        Circle().fill(Color.green.opacity(0.75)).frame(width: 6, height: 6)
+                        Spacer()
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(darkCanvas ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                            .frame(width: 64, height: 5)
+                        Spacer()
                     }
-                    y += step
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .padding(.horizontal, 9)
+                    .frame(height: 20)
+                    .background(
+                        (darkCanvas ? Color.white.opacity(0.03) : Color.black.opacity(0.025))
+                    )
 
-            // Top chrome strip: subtle window dots + Light/Dark backdrop toggle
+                    Rectangle()
+                        .fill(darkCanvas ? Color.white.opacity(0.07) : Color.black.opacity(0.06))
+                        .frame(height: 0.5)
+
+                    // Subtle skeleton lines behind annotations
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(darkCanvas ? Color.white.opacity(0.09) : Color.black.opacity(0.07))
+                                .frame(width: 56, height: 6)
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(darkCanvas ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
+                                .frame(width: 72, height: 5)
+                            RoundedRectangle(cornerRadius: 2.5)
+                                .fill(darkCanvas ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
+                                .frame(width: 44, height: 5)
+                        }
+                        .padding(.leading, 8)
+                        Spacer()
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(darkCanvas ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+                            .frame(width: 104, height: 42)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 14)
+
+                    Spacer()
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                // Live vector annotations overlaid on the floating screenshot
+                HStack(spacing: 20) {
+                    ZStack(alignment: .topLeading) {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(strokeColor, lineWidth: strokeWidth)
+                            .frame(width: 86, height: 38)
+                        ZStack {
+                            Circle()
+                                .fill(strokeColor)
+                                .frame(width: 17, height: 17)
+                                .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
+                            Text("1")
+                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(isWhiteInk ? Color.black : Color.white)
+                        }
+                        .offset(x: -7, y: -7)
+                    }
+
+                    Canvas { ctx, size in
+                        let start = CGPoint(x: 3, y: size.height * 0.62)
+                        let end = CGPoint(x: size.width - 6, y: size.height * 0.38)
+                        var path = Path()
+                        path.move(to: start)
+                        path.addLine(to: end)
+                        ctx.stroke(path, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+
+                        let angle = atan2(end.y - start.y, end.x - start.x)
+                        let headLen: CGFloat = max(8.5, strokeWidth * 2.3)
+                        var head = Path()
+                        head.move(to: end)
+                        head.addLine(to: CGPoint(x: end.x - headLen * cos(angle - .pi / 6), y: end.y - headLen * sin(angle - .pi / 6)))
+                        head.move(to: end)
+                        head.addLine(to: CGPoint(x: end.x - headLen * cos(angle + .pi / 6), y: end.y - headLen * sin(angle + .pi / 6)))
+                        ctx.stroke(head, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
+                    }
+                    .frame(width: 62, height: 34)
+
+                    Text("Gaze")
+                        .font(.system(size: min(24, fontSize), weight: .semibold))
+                        .foregroundStyle(strokeColor)
+                        .frame(width: 90, alignment: .center)
+                        .shadow(
+                            color: isWhiteInk && !darkCanvas ? Color.black.opacity(0.38) : .clear,
+                            radius: 2,
+                            x: 0,
+                            y: 1
+                        )
+                }
+                .padding(.top, 16)
+                .padding(.horizontal, 16)
+            }
+            .frame(width: 344, height: 92)
+
+            // Frosted Backdrop Light/Dark Toggle Pill
             VStack {
                 HStack {
-                    HStack(spacing: 4.5) {
-                        Circle().fill(Color.red.opacity(0.45)).frame(width: 6.5, height: 6.5)
-                        Circle().fill(Color.yellow.opacity(0.5)).frame(width: 6.5, height: 6.5)
-                        Circle().fill(Color.green.opacity(0.45)).frame(width: 6.5, height: 6.5)
-                    }
                     Spacer()
                     Button {
                         withAnimation(.easeOut(duration: 0.16)) {
@@ -1137,101 +1405,48 @@ private struct AnnotationStylePreviewCard: View {
                     } label: {
                         HStack(spacing: 4) {
                             Circle()
-                                .fill(darkCanvas ? Color.white.opacity(0.8) : Color.black.opacity(0.55))
-                                .frame(width: 6, height: 6)
-                            Text(darkCanvas ? "Dark Canvas" : "Light Canvas")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(darkCanvas ? Color.white.opacity(0.65) : GazeTheme.inkTertiary)
+                                .fill(darkCanvas ? Color.white.opacity(0.88) : Color(red: 0.16, green: 0.18, blue: 0.24))
+                                .frame(width: 5.5, height: 5.5)
+                            Text(darkCanvas ? "Dark" : "Light")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(darkCanvas ? Color.white.opacity(0.88) : Color(red: 0.18, green: 0.20, blue: 0.26))
                         }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
                         .background(
                             Capsule()
-                                .fill(darkCanvas ? Color.white.opacity(0.08) : GazeTheme.controlBg.opacity(0.8))
+                                .fill(darkCanvas ? Color.black.opacity(0.36) : Color.white.opacity(0.72))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(darkCanvas ? Color.white.opacity(0.16) : Color.black.opacity(0.08), lineWidth: 0.5)
                         )
                     }
                     .buttonStyle(.plain)
-                    .help("Toggle preview canvas background")
+                    .help("Switch preview backdrop between Light and Dark")
                 }
-                .padding(.horizontal, 11)
-                .padding(.top, 8)
+                .padding(8)
                 Spacer()
             }
-
-            // Live sample annotations
-            HStack(spacing: 22) {
-                // Sample rounded rect + step badge
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(strokeColor, lineWidth: strokeWidth)
-                        .frame(width: 68, height: 38)
-                    ZStack {
-                        Circle()
-                            .fill(strokeColor)
-                            .frame(width: 18, height: 18)
-                        Text("1")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(colorHex.caseInsensitiveCompare("#FFFFFF") == .orderedSame ? Color.black : Color.white)
-                    }
-                    .offset(x: -7, y: -7)
-                }
-
-                // Sample arrow stroke
-                Canvas { ctx, size in
-                    let start = CGPoint(x: 4, y: size.height * 0.65)
-                    let end = CGPoint(x: size.width - 8, y: size.height * 0.35)
-                    var path = Path()
-                    path.move(to: start)
-                    path.addLine(to: end)
-                    ctx.stroke(path, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
-
-                    let angle = atan2(end.y - start.y, end.x - start.x)
-                    let headLen: CGFloat = max(9, strokeWidth * 2.4)
-                    var head = Path()
-                    head.move(to: end)
-                    head.addLine(to: CGPoint(x: end.x - headLen * cos(angle - .pi / 6), y: end.y - headLen * sin(angle - .pi / 6)))
-                    head.move(to: end)
-                    head.addLine(to: CGPoint(x: end.x - headLen * cos(angle + .pi / 6), y: end.y - headLen * sin(angle + .pi / 6)))
-                    ctx.stroke(head, with: .color(strokeColor), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
-                }
-                .frame(width: 64, height: 38)
-
-                // Sample text
-                Text("Gaze")
-                    .font(.system(size: min(26, fontSize), weight: .semibold))
-                    .foregroundStyle(strokeColor)
-                    .shadow(
-                        color: colorHex.caseInsensitiveCompare("#FFFFFF") == .orderedSame && !darkCanvas ? Color.black.opacity(0.35) : .clear,
-                        radius: 2,
-                        x: 0,
-                        y: 1
-                    )
-            }
-            .padding(.top, 14)
-            .padding(.horizontal, 18)
         }
-        .frame(height: 100)
+        .frame(height: 124)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
-                    LinearGradient(
-                        colors: [darkCanvas ? Color.white.opacity(0.1) : GazeTheme.innerHighlight, .clear],
-                        startPoint: .top,
-                        endPoint: .center
-                    ),
-                    lineWidth: 0.5
+                    darkCanvas ? Color.white.opacity(0.14) : Color.black.opacity(0.09),
+                    lineWidth: 0.75
                 )
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .stroke(GazeTheme.borderSubtle, lineWidth: 0.85)
-        )
-        .shadow(color: Color.black.opacity(0.03), radius: 2.5, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(darkCanvas ? 0.26 : 0.05), radius: 4, x: 0, y: 1.5)
     }
 }
 
-/// Interactive macOS keycap shortcut recorder (click to record, Esc to cancel, Delete to clear).
+// MARK: - Physical Sculpted Keycap Recorder
+
+/// Interactive macOS sculpted keycap shortcut recorder (click to record, Esc to cancel, Delete to clear).
 private struct HotkeyRecorderControl: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var shortcut: String
     @State private var isRecording = false
     @State private var isHovered = false
@@ -1243,13 +1458,10 @@ private struct HotkeyRecorderControl: View {
                 Button {
                     shortcut = ""
                 } label: {
-                    KubaiIconView(name: .close, size: 10.5, strokeWidth: 2)
+                    KubaiIconView(name: .close, size: 10, strokeWidth: 2)
                         .foregroundStyle(GazeTheme.inkTertiary)
                         .frame(width: 18, height: 18)
-                        .background(
-                            Circle()
-                                .fill(GazeTheme.controlBg)
-                        )
+                        .background(Circle().fill(GazeTheme.controlBg))
                 }
                 .buttonStyle(.plain)
                 .help("Clear shortcut")
@@ -1263,7 +1475,7 @@ private struct HotkeyRecorderControl: View {
                     startRecording()
                 }
             } label: {
-                HStack(spacing: 3.5) {
+                HStack(spacing: 4) {
                     if isRecording {
                         Circle()
                             .fill(GazeTheme.accent)
@@ -1277,37 +1489,24 @@ private struct HotkeyRecorderControl: View {
                             .foregroundStyle(GazeTheme.inkTertiary)
                     } else {
                         ForEach(Self.displayTokens(for: shortcut), id: \.self) { token in
-                            Text(token)
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                .foregroundStyle(GazeTheme.inkPrimary)
-                                .frame(minWidth: 20, minHeight: 20)
-                                .padding(.horizontal, 4)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                        .fill(GazeTheme.cardBg)
-                                        .shadow(color: Color.black.opacity(0.09), radius: 0.7, x: 0, y: 0.8)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                        .stroke(GazeTheme.borderStrong.opacity(0.7), lineWidth: 0.5)
-                                )
+                            SculptedKeycap(label: token)
                         }
                     }
                 }
-                .padding(.horizontal, 7)
-                .frame(minWidth: 94, minHeight: 28)
+                .padding(.horizontal, 6.5)
+                .frame(minWidth: 92, minHeight: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                         .fill(
                             isRecording
-                                ? GazeTheme.accent.opacity(0.10)
-                                : GazeTheme.controlBg.opacity(isHovered ? 1.0 : 0.78)
+                                ? GazeTheme.accent.opacity(colorScheme == .dark ? 0.16 : 0.10)
+                                : GazeTheme.controlBg.opacity(isHovered ? 1.0 : (colorScheme == .dark ? 0.85 : 0.72))
                         )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                         .stroke(
-                            isRecording ? GazeTheme.accent.opacity(0.65) : GazeTheme.borderSubtle,
+                            isRecording ? GazeTheme.accent.opacity(0.75) : GazeTheme.borderSubtle,
                             lineWidth: isRecording ? 1.25 : 0.75
                         )
                 )
@@ -1369,7 +1568,6 @@ private struct HotkeyRecorderControl: View {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let isFunctionKey = keyName.hasPrefix("F") && keyName.count >= 2
 
-        // Require at least one modifier for non-function keys
         if !isFunctionKey && flags.intersection([.command, .control, .option, .shift]).isEmpty {
             return nil
         }
@@ -1435,5 +1633,55 @@ private struct HotkeyRecorderControl: View {
         case kVK_F12: return "F12"
         default: return nil
         }
+    }
+}
+
+private struct SculptedKeycap: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(GazeTheme.inkPrimary)
+            .frame(minWidth: 20, minHeight: 20)
+            .padding(.horizontal, 4.5)
+            .background(
+                ZStack {
+                    // Physical bottom keycap lip
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.black.opacity(0.65) : Color.black.opacity(0.14))
+                        .offset(y: 1.25)
+
+                    // Sculpted top face
+                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                        .fill(
+                            colorScheme == .dark
+                                ? LinearGradient(
+                                    colors: [Color(red: 0.24, green: 0.245, blue: 0.28), Color(red: 0.17, green: 0.175, blue: 0.205)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                : LinearGradient(
+                                    colors: [Color.white, Color(red: 0.945, green: 0.95, blue: 0.965)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                        )
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: colorScheme == .dark
+                                ? [Color.white.opacity(0.22), Color.white.opacity(0.05)]
+                                : [Color.white.opacity(0.90), Color.black.opacity(0.12)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.65
+                    )
+            )
     }
 }

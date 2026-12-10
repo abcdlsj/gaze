@@ -100,13 +100,14 @@ final class VisualSnapshotTests: XCTestCase {
             (.permissions, .aqua, "/tmp/gaze-prefs-permissions.png"),
             (.about, .aqua, "/tmp/gaze-prefs-about.png"),
             (.general, .darkAqua, "/tmp/gaze-prefs-general-dark.png"),
+            (.hotkeys, .darkAqua, "/tmp/gaze-prefs-hotkeys-dark.png"),
             (.editor, .darkAqua, "/tmp/gaze-prefs-annotation-dark.png"),
         ]
         for (tab, appearanceName, filename) in cases {
             let root = PreferencesRootView(store: store, initialTab: tab)
             let hosting = NSHostingController(rootView: root)
             hosting.safeAreaRegions = []
-            let size = PreferencesWindowController.windowSize
+            let size = NSSize(width: PreferencesWindowController.windowWidth, height: tab.preferredHeight)
             let win = NSWindow(
                 contentRect: NSRect(origin: .zero, size: size),
                 styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
