@@ -90,10 +90,10 @@ enum PrefTab: String, CaseIterable, Identifiable {
 
     var preferredHeight: CGFloat {
         switch self {
-        case .general: return 480
-        case .hotkeys: return 364
-        case .permissions: return 316
-        case .about: return 336
+        case .general: return 462
+        case .hotkeys: return 358
+        case .permissions: return 286
+        case .about: return 348
         }
     }
 }
@@ -185,10 +185,10 @@ struct PreferencesRootView: View {
     // MARK: - Native macOS Settings Toolbar (Shottr-inspired)
 
     private var unifiedToolbarHeader: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             Text("Settings")
                 .font(GazeTheme.font(size: 13, weight: .semibold))
-                .foregroundStyle(.primary.opacity(0.85))
+                .foregroundStyle(.primary.opacity(0.88))
                 .frame(height: 18)
                 .padding(.top, 8)
 
@@ -204,10 +204,10 @@ struct PreferencesRootView: View {
                     }
                 }
             }
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 92)
+        .frame(height: 94)
         .background(toolbarBackground)
     }
 
@@ -299,13 +299,19 @@ struct PreferencesRootView: View {
                 }
 
                 FormRow(label: "Scrolling speed") {
-                    HStack(spacing: 8) {
-                        Slider(value: $store.settings.scrollingSpeed, in: 0...1, step: 0.05)
-                            .frame(width: 196)
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { store.settings.scrollingSpeed },
+                                set: { store.settings.scrollingSpeed = (round($0 * 20) / 20) }
+                            ),
+                            in: 0...1
+                        )
+                        .frame(width: 196)
                         Text(scrollingSpeedLabel)
-                            .font(GazeTheme.font(size: 11.5))
+                            .font(GazeTheme.font(size: 11.5, weight: .medium))
                             .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .leading)
+                            .frame(width: 46, alignment: .leading)
                     }
                 }
             }
@@ -430,51 +436,41 @@ struct PreferencesRootView: View {
 
     private var permissionsSection: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 14) {
-                FormRow(label: "Screen Recording", alignment: .top) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 10) {
-                            statusIndicator(granted: hasScreenRecording)
-                            if !hasScreenRecording {
-                                Button("Open Settings…") {
-                                    PermissionsManager.requestScreenRecording()
-                                    PermissionsManager.openScreenRecordingSettings()
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                        Text("Required by ScreenCaptureKit to capture pixels and snap windows.")
-                            .font(GazeTheme.font(size: 11.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            VStack(spacing: 0) {
+                permissionRow(
+                    icon: .monitor,
+                    title: "Screen Recording",
+                    description: "Required by ScreenCaptureKit to capture pixels and snap windows.",
+                    granted: hasScreenRecording,
+                    optionalLabel: nil
+                ) {
+                    PermissionsManager.requestScreenRecording()
+                    PermissionsManager.openScreenRecordingSettings()
                 }
 
-                Divider()
-                    .padding(.vertical, 2)
+                rowHairline
 
-                FormRow(label: "Accessibility", alignment: .top) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 10) {
-                            statusIndicator(granted: hasAccessibility, optionalLabel: "Optional")
-                            if !hasAccessibility {
-                                Button("Open Settings…") {
-                                    PermissionsManager.openAccessibilitySettings()
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                        Text("Enables automatic mouse-wheel scrolling during Scrolling Capture. Without it, you can still scroll manually.")
-                            .font(GazeTheme.font(size: 11.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                permissionRow(
+                    icon: .scroll,
+                    title: "Accessibility",
+                    description: "Enables automatic scrolling during Scrolling Capture (manual scroll works without it).",
+                    granted: hasAccessibility,
+                    optionalLabel: "Optional"
+                ) {
+                    PermissionsManager.openAccessibilitySettings()
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .background(cardBackground)
+            .overlay(cardBorder)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
 
             HStack {
+                Text("Updates automatically when Gaze becomes active.")
+                    .font(GazeTheme.font(size: 11.5))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Refresh Status") {
                     refreshPermissions()
@@ -484,55 +480,150 @@ struct PreferencesRootView: View {
         }
     }
 
-    private func statusIndicator(granted: Bool, optionalLabel: String? = nil) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(granted ? Color.green : (optionalLabel != nil ? Color.orange : Color.red))
-                .frame(width: 8, height: 8)
-            Text(granted ? "Granted" : (optionalLabel ?? "Not Granted"))
-                .font(GazeTheme.font(size: 12.5, weight: .medium))
-                .foregroundStyle(.primary)
+    private func permissionRow(
+        icon: KubaiIconName,
+        title: String,
+        description: String,
+        granted: Bool,
+        optionalLabel: String?,
+        openAction: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045))
+                    .frame(width: 30, height: 30)
+                KubaiIconView(name: icon, size: 15, strokeWidth: 1.7)
+                    .foregroundStyle(granted ? Color.green : Color.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(GazeTheme.font(size: 13, weight: .medium))
+                    .foregroundStyle(.primary)
+                Text(description)
+                    .font(GazeTheme.font(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 10)
+
+            HStack(spacing: 8) {
+                statusBadge(granted: granted, optionalLabel: optionalLabel)
+                if !granted {
+                    Button("Open…", action: openAction)
+                        .controlSize(.small)
+                }
+            }
         }
+        .padding(.vertical, 10)
+    }
+
+    private func statusBadge(granted: Bool, optionalLabel: String? = nil) -> some View {
+        let tint: Color = granted ? .green : (optionalLabel != nil ? .orange : .red)
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(tint)
+                .frame(width: 6, height: 6)
+            Text(granted ? "Granted" : (optionalLabel ?? "Not Granted"))
+                .font(GazeTheme.font(size: 11.5, weight: .medium))
+                .foregroundStyle(.primary.opacity(0.85))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(
+            Capsule(style: .continuous)
+                .fill(tint.opacity(colorScheme == .dark ? 0.16 : 0.10))
+        )
     }
 
     // MARK: - About Tab
 
     private var aboutSection: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 8) {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
                 if let appIcon = NSApp.applicationIconImage {
                     Image(nsImage: appIcon)
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 56, height: 56)
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 6, y: 2)
                 }
-                Text("Gaze")
-                    .font(GazeTheme.font(size: 16, weight: .semibold))
-                Text("Version \(appVersion) · Native Screenshot, Scrolling & OCR")
-                    .font(GazeTheme.font(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 2)
 
-            Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("Gaze")
+                            .font(GazeTheme.font(size: 18, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text("v\(appVersion)")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                            )
+                    }
 
-            FormRow(label: "Config file") {
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.defaultFileURL])
-                } label: {
-                    Text(abbreviatedPath(SettingsStore.defaultFileURL.path))
-                        .font(.system(size: 11.5, design: .monospaced))
+                    Text("Native macOS screenshot, scrolling capture & Vision OCR.")
+                        .font(GazeTheme.font(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
                 }
-                .buttonStyle(.plain)
-                .help("Reveal settings.json in Finder")
-            }
 
-            Spacer(minLength: 4)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 16)
+
+            VStack(spacing: 0) {
+                aboutLinkRow(
+                    label: "Config file",
+                    value: "settings.json",
+                    icon: .folderOpen,
+                    help: SettingsStore.defaultFileURL.path
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([SettingsStore.defaultFileURL])
+                }
+
+                rowHairline
+
+                aboutLinkRow(
+                    label: "Screenshots",
+                    value: abbreviatedPath(store.settings.screenshotsFolder),
+                    icon: .folderOpen,
+                    help: store.settings.screenshotsFolder
+                ) {
+                    let url = store.ensureScreenshotsDirectory()
+                    NSWorkspace.shared.open(url)
+                }
+
+                rowHairline
+
+                aboutLinkRow(
+                    label: "Source & Releases",
+                    value: "github.com/abcdlsj/gaze",
+                    icon: .arrow,
+                    help: "Open GitHub repository"
+                ) {
+                    if let url = URL(string: "https://github.com/abcdlsj/gaze") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .background(cardBackground)
+            .overlay(cardBorder)
+
+            Spacer(minLength: 14)
 
             HStack {
+                Text("MIT License · Built by abcdlsj")
+                    .font(GazeTheme.font(size: 11.5))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 if confirmResetAll {
                     HStack(spacing: 8) {
@@ -555,6 +646,57 @@ struct PreferencesRootView: View {
                 }
             }
         }
+    }
+
+    private func aboutLinkRow(
+        label: String,
+        value: String,
+        icon: KubaiIconName,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(GazeTheme.font(size: 13))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            Spacer(minLength: 16)
+
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Text(value)
+                        .font(GazeTheme.font(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    KubaiIconView(name: icon, size: 12, strokeWidth: 1.7)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.035))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.primary.opacity(0.10), lineWidth: 0.75)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(help)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.primary.opacity(colorScheme == .dark ? 0.045 : 0.025))
+    }
+
+    private var cardBorder: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.75)
     }
 
     private var sectionDivider: some View {
@@ -595,7 +737,7 @@ private struct FormRow<Content: View>: View {
             Text(label)
                 .font(GazeTheme.font(size: 13))
                 .foregroundStyle(.primary)
-                .frame(width: 170, alignment: .trailing)
+                .frame(width: 152, alignment: .trailing)
                 .padding(.top, alignment == .top ? 1 : 0)
 
             content()
