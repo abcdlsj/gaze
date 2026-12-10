@@ -39,7 +39,9 @@ enum CaptureError: LocalizedError {
 /// Pure `ScreenCaptureKit` capture engine (zero deprecated `CGWindowListCreateImage` calls).
 enum CaptureEngine {
     /// Captures the display currently under the mouse cursor, along with visible window rects on that display.
-    static func captureActiveDisplay(excludingOwnPID: pid_t = ProcessInfo.processInfo.processIdentifier) async throws -> DisplaySnapshot {
+    /// Only windows in `excludingWindowIDs` (e.g. Gaze's own capture chrome/HUD) are omitted so Gaze's
+    /// Settings window and pinned panels remain capturable and selectable.
+    static func captureActiveDisplay(excludingWindowIDs: Set<CGWindowID> = []) async throws -> DisplaySnapshot {
         let mouseLocation = await MainActor.run { NSEvent.mouseLocation }
         let screensInfo: [(displayID: CGDirectDisplayID, frame: CGRect, scale: CGFloat, containsMouse: Bool)] = await MainActor.run {
             NSScreen.screens.compactMap { screen in
@@ -75,9 +77,9 @@ enum CaptureEngine {
             throw CaptureError.displayNotFound
         }
 
-        // Exclude our own Gaze overlay/pin windows from the frozen desktop snapshot.
-        let excludedApps = content.applications.filter { $0.processID == excludingOwnPID }
-        let filter = SCContentFilter(display: scDisplay, excludingApplications: excludedApps, exceptingWindows: [])
+        // Exclude only Gaze's capture chrome/HUD windows (by CGWindowID), keeping Gaze Settings & Pin panels capturable.
+        let excludedWindows = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
+        let filter = SCContentFilter(display: scDisplay, excludingWindows: excludedWindows)
 
         let config = SCStreamConfiguration()
         config.width = Int(round(targetInfo.frame.width * targetInfo.scale))
@@ -98,7 +100,7 @@ enum CaptureEngine {
         // SCShareableContent.windows does not guarantee front-to-back ordering and omits alpha/memory/sharing metadata.
         let detectedWindows = detectWindows(
             onDisplayFrame: scDisplay.frame,
-            excludingOwnPID: excludingOwnPID
+            excludingWindowIDs: excludingWindowIDs
         )
 
         return DisplaySnapshot(
@@ -165,14 +167,10 @@ enum CaptureEngine {
         "window server",
         "dock",
         "dockhelper",
-        "control center",
         "controlstrip",
         "wallpaper",
         "wallpaperagent",
-        "systemuiserver",
         "windowmanager",
-        "notificationcenter",
-        "notification center",
         "spotlight",
         "textinputmenuagent",
         "cursoruiviewservice",
@@ -191,7 +189,8 @@ enum CaptureEngine {
     /// and clips/filters windows to `displayFrame` (global Quartz top-left coordinates).
     static func detectWindows(
         onDisplayFrame displayFrame: CGRect,
-        excludingOwnPID: pid_t
+        excludingWindowIDs: Set<CGWindowID> = [],
+        excludingOwnPID: pid_t? = nil
     ) -> [DetectedWindow] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
@@ -232,6 +231,7 @@ enum CaptureEngine {
         return filterAndOrderWindows(
             rawEntries,
             displayFrame: displayFrame,
+            excludingWindowIDs: excludingWindowIDs,
             excludingOwnPID: excludingOwnPID
         )
     }
@@ -240,7 +240,8 @@ enum CaptureEngine {
     static func filterAndOrderWindows(
         _ entries: [RawWindowEntry],
         displayFrame: CGRect,
-        excludingOwnPID: pid_t
+        excludingWindowIDs: Set<CGWindowID> = [],
+        excludingOwnPID: pid_t? = nil
     ) -> [DetectedWindow] {
         let displayBoundsLocal = CGRect(origin: .zero, size: displayFrame.size)
         let monW = displayFrame.width
@@ -249,12 +250,15 @@ enum CaptureEngine {
         result.reserveCapacity(entries.count)
 
         for entry in entries {
-            guard entry.ownerPID != excludingOwnPID,
+            if let excludingOwnPID, entry.ownerPID == excludingOwnPID {
+                continue
+            }
+            guard !excludingWindowIDs.contains(entry.windowID),
                   entry.isOnScreen,
                   entry.sharingState != 0,
                   entry.memoryUsage != 0,
                   entry.alpha > 0.01,
-                  (0..<20).contains(entry.layer),
+                  (0...101).contains(entry.layer),
                   entry.bounds.width >= 32,
                   entry.bounds.height >= 32
             else {
@@ -274,6 +278,12 @@ enum CaptureEngine {
             ).intersection(displayBoundsLocal)
 
             guard !local.isNull, local.width >= 32, local.height >= 32 else {
+                continue
+            }
+
+            // Exclude the macOS menu bar strip and status-bar icon windows at the top edge,
+            // while keeping menu-bar popovers (layer 25) and popup menus (layer 101) below it.
+            if entry.layer >= 24 && local.minY <= 2 && local.height <= 44 {
                 continue
             }
 

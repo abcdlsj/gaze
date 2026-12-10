@@ -7,6 +7,8 @@ final class PreferencesWindowController {
     private var window: NSWindow?
     private let store: SettingsStore
 
+    var preferencesWindow: NSWindow? { window }
+
     nonisolated static let windowWidth: CGFloat = 540
     nonisolated static let windowSize = NSSize(width: windowWidth, height: PrefTab.general.preferredHeight)
 
@@ -367,25 +369,44 @@ struct PreferencesRootView: View {
 
     private var hotkeysSection: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 12) {
-                FormRow(label: "Capture Area") {
-                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureArea)
-                }
-                FormRow(label: "Scrolling Capture") {
-                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureScrolling)
-                }
-                FormRow(label: "Capture Text (OCR)") {
-                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureOCR)
-                }
-                FormRow(label: "Capture Fullscreen") {
-                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.captureFullscreen)
-                }
-                FormRow(label: "Pin Clipboard") {
-                    HotkeyRecorderControl(shortcut: $store.settings.hotkeys.openClipboard)
-                }
+            VStack(spacing: 0) {
+                ShortcutFormRow(
+                    label: "Capture Area",
+                    shortcut: $store.settings.hotkeys.captureArea
+                )
+                rowHairline
+                ShortcutFormRow(
+                    label: "Scrolling Capture",
+                    shortcut: $store.settings.hotkeys.captureScrolling
+                )
+                rowHairline
+                ShortcutFormRow(
+                    label: "Capture Text (OCR)",
+                    shortcut: $store.settings.hotkeys.captureOCR
+                )
+                rowHairline
+                ShortcutFormRow(
+                    label: "Capture Fullscreen",
+                    shortcut: $store.settings.hotkeys.captureFullscreen
+                )
+                rowHairline
+                ShortcutFormRow(
+                    label: "Pin Clipboard",
+                    shortcut: $store.settings.hotkeys.openClipboard
+                )
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.045 : 0.025))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.75)
+            )
 
-            sectionDivider
+            Spacer(minLength: 14)
 
             HStack {
                 Text("Click a shortcut to record · Esc cancels · ⌫ clears")
@@ -398,6 +419,11 @@ struct PreferencesRootView: View {
                 .controlSize(.small)
             }
         }
+    }
+
+    private var rowHairline: some View {
+        Divider()
+            .opacity(colorScheme == .dark ? 0.5 : 0.7)
     }
 
     // MARK: - Permissions Tab
@@ -642,15 +668,39 @@ private struct NativeRadioOption: View {
 
 // MARK: - Clean Native Hotkey Recorder Control
 
+private struct ShortcutFormRow: View {
+    let label: String
+    @Binding var shortcut: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(GazeTheme.font(size: 13))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            Spacer(minLength: 16)
+
+            HotkeyRecorderControl(shortcut: $shortcut)
+        }
+        .padding(.vertical, 7)
+    }
+}
+
 private struct HotkeyRecorderControl: View {
     @Environment(\.colorScheme) private var colorScheme
     @Binding var shortcut: String
     @State private var isRecording = false
     @State private var isHovered = false
+    @State private var isClearHovered = false
     @State private var monitor: Any?
 
+    private var hasShortcut: Bool {
+        !shortcut.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
+        ZStack(alignment: .leading) {
             Button {
                 if isRecording {
                     stopRecording()
@@ -659,48 +709,65 @@ private struct HotkeyRecorderControl: View {
                 }
             } label: {
                 HStack(spacing: 4) {
+                    Spacer(minLength: 0)
+
                     if isRecording {
                         Text("Press shortcut…")
-                            .font(GazeTheme.font(size: 12))
+                            .font(GazeTheme.font(size: 12, weight: .medium))
                             .foregroundStyle(Color.accentColor)
-                    } else if shortcut.trimmingCharacters(in: .whitespaces).isEmpty {
+                    } else if !hasShortcut {
                         Text("Click to record")
                             .font(GazeTheme.font(size: 12))
                             .foregroundStyle(.tertiary)
                     } else {
-                        Text(Self.displayString(for: shortcut))
-                            .font(GazeTheme.font(size: 12.5, weight: .medium))
-                            .foregroundStyle(.primary)
+                        HStack(spacing: 3) {
+                            ForEach(Array(Self.displayTokens(for: shortcut).enumerated()), id: \.offset) { _, token in
+                                Text(token)
+                                    .font(GazeTheme.font(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, token.count > 1 ? 5.5 : 4.5)
+                                    .frame(minWidth: 20, minHeight: 19)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.065))
+                                    )
+                            }
+                        }
                     }
                 }
-                .frame(width: 148, height: 26)
+                .padding(.leading, hasShortcut && !isRecording ? 26 : 10)
+                .padding(.trailing, 8)
+                .frame(width: 164, height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(
                             isRecording
                                 ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.08)
-                                : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.04)
+                                : Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.035)
                         )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .stroke(
-                            isRecording ? Color.accentColor : Color.primary.opacity(isHovered ? 0.24 : 0.14),
+                            isRecording ? Color.accentColor : Color.primary.opacity(isHovered ? 0.24 : 0.13),
                             lineWidth: isRecording ? 1.5 : 0.75
                         )
                 )
             }
             .buttonStyle(.plain)
 
-            if !shortcut.trimmingCharacters(in: .whitespaces).isEmpty && !isRecording {
+            if hasShortcut && !isRecording {
                 Button {
                     shortcut = ""
                 } label: {
-                    KubaiIconView(name: .close, size: 11, strokeWidth: 1.8)
-                        .foregroundStyle(.secondary)
+                    KubaiIconView(name: .close, size: 10.5, strokeWidth: 1.85)
+                        .foregroundStyle(isClearHovered ? Color.primary : Color.secondary.opacity(isHovered ? 0.85 : 0.5))
                         .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.leading, 4)
+                .onHover { isClearHovered = $0 }
                 .help("Clear shortcut")
             }
         }
@@ -737,7 +804,7 @@ private struct HotkeyRecorderControl: View {
         }
     }
 
-    private static func displayString(for raw: String) -> String {
+    private static func displayTokens(for raw: String) -> [String] {
         raw.split(separator: "+").map { part in
             let token = part.trimmingCharacters(in: .whitespaces).lowercased()
             switch token {
@@ -747,7 +814,7 @@ private struct HotkeyRecorderControl: View {
             case "ctrl", "control": return "⌃"
             default: return token.uppercased()
             }
-        }.joined(separator: " ")
+        }
     }
 
     private static func formatEvent(_ event: NSEvent) -> String? {

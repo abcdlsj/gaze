@@ -123,6 +123,101 @@ final class CaptureEngineTests: XCTestCase {
         XCTAssertEqual(detected[0].title, "GitHub")
         XCTAssertEqual(detected[1].windowID, 32)
     }
+
+    func testAllowsOwnSettingsWindowWhileExcludingCaptureChromeByWindowID() {
+        let gazeOverlay = makeEntry(
+            id: 40,
+            pid: 999,
+            owner: "Gaze",
+            title: "",
+            layer: 1000,
+            bounds: CGRect(x: 0, y: 0, width: 1512, height: 982)
+        )
+        let gazeHUD = makeEntry(
+            id: 41,
+            pid: 999,
+            owner: "Gaze",
+            title: "",
+            layer: 25,
+            bounds: CGRect(x: 650, y: 840, width: 200, height: 40)
+        )
+        let gazeSettings = makeEntry(
+            id: 42,
+            pid: 999,
+            owner: "Gaze",
+            title: "Settings",
+            layer: 0,
+            bounds: CGRect(x: 420, y: 200, width: 540, height: 480)
+        )
+        let safariWindow = makeEntry(
+            id: 43,
+            pid: 300,
+            owner: "Safari",
+            title: "Docs",
+            layer: 0,
+            bounds: CGRect(x: 100, y: 100, width: 1000, height: 700)
+        )
+
+        let detected = CaptureEngine.filterAndOrderWindows(
+            [gazeOverlay, gazeHUD, gazeSettings, safariWindow],
+            displayFrame: displayFrame,
+            excludingWindowIDs: [40, 41]
+        )
+
+        XCTAssertEqual(detected.map(\.windowID), [42, 43])
+        XCTAssertEqual(detected[0].ownerName, "Gaze")
+        XCTAssertEqual(detected[0].title, "Settings")
+    }
+
+    func testDetectsMenubarPopoversWhileFilteringMenuBarStrip() {
+        let statusIcon = makeEntry(
+            id: 50,
+            pid: 400,
+            owner: "Control Center",
+            title: "WiFi",
+            layer: 25,
+            bounds: CGRect(x: 1320, y: 0, width: 34, height: 37)
+        )
+        let thirdPartyStatusIcon = makeEntry(
+            id: 51,
+            pid: 401,
+            owner: "Gauge",
+            title: "",
+            layer: 25,
+            bounds: CGRect(x: 1200, y: 0, width: 48, height: 37)
+        )
+        let gaugePopover = makeEntry(
+            id: 52,
+            pid: 401,
+            owner: "Gauge",
+            title: "",
+            layer: 25,
+            bounds: CGRect(x: 1080, y: 38, width: 372, height: 520)
+        )
+        let controlCenterPopover = makeEntry(
+            id: 53,
+            pid: 400,
+            owner: "Control Center",
+            title: "Control Center",
+            layer: 101,
+            bounds: CGRect(x: 1140, y: 38, width: 340, height: 420)
+        )
+        let normalWindow = makeEntry(
+            id: 54,
+            pid: 500,
+            owner: "Terminal",
+            title: "zsh",
+            layer: 0,
+            bounds: CGRect(x: 100, y: 100, width: 800, height: 600)
+        )
+
+        let detected = CaptureEngine.filterAndOrderWindows(
+            [statusIcon, thirdPartyStatusIcon, gaugePopover, controlCenterPopover, normalWindow],
+            displayFrame: displayFrame
+        )
+
+        XCTAssertEqual(detected.map(\.windowID), [52, 53, 54])
+    }
 }
 
 @MainActor

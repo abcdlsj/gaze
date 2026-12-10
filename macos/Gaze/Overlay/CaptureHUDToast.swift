@@ -9,6 +9,11 @@ final class CaptureHUDToast {
     private var panel: NSPanel?
     private var dismissWorkItem: DispatchWorkItem?
 
+    var windowID: CGWindowID? {
+        guard let panel, panel.windowNumber > 0 else { return nil }
+        return CGWindowID(panel.windowNumber)
+    }
+
     private init() {}
 
     func show(message: String, icon: KubaiIconName = .check, duration: TimeInterval = 1.6) {

@@ -112,7 +112,8 @@ final class AppController {
             guard let self else { return }
             defer { self.isCapturing = false }
             do {
-                let snapshot = try await CaptureEngine.captureActiveDisplay()
+                let excludedIDs = self.ownCaptureChromeWindowIDs()
+                let snapshot = try await CaptureEngine.captureActiveDisplay(excludingWindowIDs: excludedIDs)
                 let initialRect: CGRect? = demoSelection
                     ? CGRect(
                         x: round(snapshot.screenFrame.width * 0.22),
@@ -177,7 +178,8 @@ final class AppController {
             guard let self else { return }
             defer { self.isCapturing = false }
             do {
-                let snapshot = try await CaptureEngine.captureActiveDisplay()
+                let excludedIDs = self.ownCaptureChromeWindowIDs()
+                let snapshot = try await CaptureEngine.captureActiveDisplay(excludingWindowIDs: excludedIDs)
                 let fullRect = CGRect(origin: .zero, size: snapshot.screenFrame.size)
                 self.presentOverlay(snapshot: snapshot, mode: .annotate, initialSelection: fullRect)
             } catch {
@@ -215,6 +217,27 @@ final class AppController {
         activeOverlay = panel
         panel.present()
         hotkeyManager.setEscapeInterceptEnabled(true)
+    }
+
+    private func ownCaptureChromeWindowIDs() -> Set<CGWindowID> {
+        var keepWindows = Set<ObjectIdentifier>()
+        if let prefsWindow = preferencesController.preferencesWindow {
+            keepWindows.insert(ObjectIdentifier(prefsWindow))
+        }
+        for pin in pinnedPanels {
+            keepWindows.insert(ObjectIdentifier(pin))
+        }
+
+        var excluded = Set<CGWindowID>()
+        for win in NSApp.windows where win.windowNumber > 0 {
+            if !keepWindows.contains(ObjectIdentifier(win)) {
+                excluded.insert(CGWindowID(win.windowNumber))
+            }
+        }
+        if let hudID = CaptureHUDToast.shared.windowID {
+            excluded.insert(hudID)
+        }
+        return excluded
     }
 
     private func dismissActiveOverlay() {
