@@ -164,7 +164,9 @@ On first launch on macOS, grant permissions in **Preferences → Advanced** (or 
 
 ## Development
 
-Requires **Node.js 22+**, **pnpm**, **Rust (stable)**, plus Xcode Command Line Tools on macOS or Microsoft C++ Build Tools & WebView2 on Windows.
+Gaze ships two platform-native implementations from this repository:
+- **macOS (`macos/`)**: Native Swift / AppKit / ScreenCaptureKit app (shipped as the universal macOS `.dmg` release). Requires **Xcode / Swift** on macOS; build and test via `xcodebuild` or `scripts/package-macos-release.sh`.
+- **Windows (`src/` + `src-tauri/`)**: Rust / Tauri v2 + React app (shipped as the Windows `amd64` `.zip` release). Requires **Node.js 22+**, **pnpm**, **Rust (stable)**, and Microsoft C++ Build Tools & WebView2 on Windows.
 
 ```sh
 pnpm install
@@ -190,11 +192,12 @@ pnpm tauri build
 
 ```text
 gaze/
-├── src/                        # React + TypeScript + Tailwind v4 frontend
+├── macos/                      # Native macOS app (Swift / AppKit / ScreenCaptureKit — macOS release target)
+├── src/                        # React + TypeScript + Tailwind v4 frontend (Windows Tauri release target)
 │   ├── windows/                # Code-split entry views: Editor, In-Place, Preferences, Pin, Overlay
 │   ├── components/             # Toolbars, ToolOptionsBar, Preferences tabs, UpdatePill
 │   └── lib/                    # Canvas renderer, blur/pixelate brush engine, hotkeys, Tauri IPC
-├── src-tauri/
+├── src-tauri/                  # Rust / Tauri v2 backend (Windows release target + shared capture/stitcher crates)
 │   ├── icons/                  # App & menu bar template icons (appicon.svg, icns, ico)
 │   └── src/
 │       ├── macos_overlay.rs    # Pre-warmed AppKit / CoreAnimation capture overlay & loupe
@@ -204,6 +207,7 @@ gaze/
 │       ├── stitcher.rs         # Edge-weighted vertical image stitching engine
 │       ├── updater.rs          # Ed25519-signed seamless in-app updater
 │       └── windows.rs          # Reusable WebView pool, editor/pin/preferences lifecycle
+├── scripts/                    # macOS packaging & Ed25519 update manifest scripts
 └── assets/screenshots/         # Documentation screenshots
 ```
 
