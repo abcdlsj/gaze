@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>一款极速、克制、原生质感的跨平台（macOS &amp; Windows）截图、滚屏长图与标注工具。</b><br>
-  基于 Rust、macOS 原生 AppKit / CoreAnimation 浮层与预热复用的 Tauri v2 工作区构建。
+  macOS 端基于纯原生 Swift / AppKit / ScreenCaptureKit 构建（零 WebView），Windows 端基于 Rust / Tauri v2 构建。
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
     <img src="https://img.shields.io/github/downloads/abcdlsj/gaze/total?style=flat-square&color=141416&labelColor=27272a" alt="总下载量">
   </a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20%7C%20Windows-141416?style=flat-square&logo=apple&logoColor=white&labelColor=27272a" alt="macOS 14+ | Windows">
-  <img src="https://img.shields.io/badge/Rust-Tauri%20v2-141416?style=flat-square&logo=rust&logoColor=white&labelColor=27272a" alt="Rust + Tauri v2">
+  <img src="https://img.shields.io/badge/Swift%20%C2%B7%20AppKit-Rust%20%C2%B7%20Tauri%20v2-141416?style=flat-square&logo=swift&logoColor=white&labelColor=27272a" alt="Swift AppKit · Rust Tauri v2">
   <a href="https://github.com/abcdlsj/gaze/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/abcdlsj/gaze/ci.yml?branch=main&style=flat-square&label=CI&labelColor=27272a" alt="CI 状态">
   </a>

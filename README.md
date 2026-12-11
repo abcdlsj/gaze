@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>An instant, razor-sharp screenshot, scrolling capture, and annotation tool for macOS &amp; Windows.</b><br>
-  Built with Rust, native AppKit / CoreAnimation overlays, and a pre-warmed Tauri v2 workspace.
+  Built with native Swift / AppKit / ScreenCaptureKit on macOS and Rust / Tauri v2 on Windows.
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
     <img src="https://img.shields.io/github/downloads/abcdlsj/gaze/total?style=flat-square&color=141416&labelColor=27272a" alt="Downloads">
   </a>
   <img src="https://img.shields.io/badge/Platform-macOS%2014%2B%20%7C%20Windows-141416?style=flat-square&logo=apple&logoColor=white&labelColor=27272a" alt="macOS 14+ | Windows">
-  <img src="https://img.shields.io/badge/Rust-Tauri%20v2-141416?style=flat-square&logo=rust&logoColor=white&labelColor=27272a" alt="Rust + Tauri v2">
+  <img src="https://img.shields.io/badge/Swift%20%C2%B7%20AppKit-Rust%20%C2%B7%20Tauri%20v2-141416?style=flat-square&logo=swift&logoColor=white&labelColor=27272a" alt="Swift AppKit & Rust Tauri v2">
   <a href="https://github.com/abcdlsj/gaze/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/abcdlsj/gaze/ci.yml?branch=main&style=flat-square&label=CI&labelColor=27272a" alt="CI">
   </a>
