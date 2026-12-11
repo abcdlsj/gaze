@@ -62,7 +62,7 @@ final class AppController {
             guard let self else { return }
             if self.lastAppliedHotkeys != newSettings.hotkeys {
                 self.lastAppliedHotkeys = newSettings.hotkeys
-                self.hotkeyManager.apply(config: newSettings.hotkeys)
+                self.settingsStore.hotkeyErrors = self.hotkeyManager.apply(config: newSettings.hotkeys)
                 self.statusBar.rebuildMenu(hotkeys: newSettings.hotkeys)
             }
             if self.lastAppliedLaunchAtLogin != newSettings.launchAtLogin {
@@ -73,7 +73,7 @@ final class AppController {
 
         lastAppliedHotkeys = settingsStore.settings.hotkeys
         lastAppliedLaunchAtLogin = settingsStore.settings.launchAtLogin
-        hotkeyManager.apply(config: settingsStore.settings.hotkeys)
+        settingsStore.hotkeyErrors = hotkeyManager.apply(config: settingsStore.settings.hotkeys)
         statusBar.rebuildMenu(hotkeys: settingsStore.settings.hotkeys)
 
         // Support optional `--open-preferences` or `--demo-overlay` CLI flags for verification
@@ -267,12 +267,23 @@ final class AppController {
             playFeedbackSound()
             CaptureHUDToast.shared.show(message: "Copied to Clipboard", icon: .copy)
         case .save(let image, let pointSize):
-            let filename = saveImageToFolder(image)
-            if settingsStore.settings.copyAfterSave {
+            switch saveImageToFolder(image) {
+            case .success(let filename):
+                if settingsStore.settings.copyAfterSave {
+                    copyImageToPasteboard(image, pointSize: pointSize)
+                }
+                playFeedbackSound()
+                CaptureHUDToast.shared.show(message: "Saved \(filename)", icon: .save)
+            case .failure(let error):
+                // Preserve the screenshot on the clipboard so a disk write failure never drops it.
                 copyImageToPasteboard(image, pointSize: pointSize)
+                NSSound.beep()
+                CaptureHUDToast.shared.show(
+                    message: "Save failed (copied to clipboard): \(error.localizedDescription)",
+                    icon: .close,
+                    duration: 3.2
+                )
             }
-            playFeedbackSound()
-            CaptureHUDToast.shared.show(message: "Saved \(filename)", icon: .save)
         case .pin(let image, let screenRect):
             spawnPinPanel(image: image, screenRect: screenRect)
             playFeedbackSound()
@@ -394,11 +405,21 @@ final class AppController {
             self?.playFeedbackSound()
             CaptureHUDToast.shared.show(message: "Copied to Clipboard", icon: .copy)
         }
-        pin.onSave = { [weak self] img, _ in
+        pin.onSave = { [weak self] img, size in
             guard let self else { return }
-            let name = self.saveImageToFolder(img)
-            self.playFeedbackSound()
-            CaptureHUDToast.shared.show(message: "Saved \(name)", icon: .save)
+            switch self.saveImageToFolder(img) {
+            case .success(let name):
+                self.playFeedbackSound()
+                CaptureHUDToast.shared.show(message: "Saved \(name)", icon: .save)
+            case .failure(let error):
+                self.copyImageToPasteboard(img, pointSize: size)
+                NSSound.beep()
+                CaptureHUDToast.shared.show(
+                    message: "Save failed (copied to clipboard): \(error.localizedDescription)",
+                    icon: .close,
+                    duration: 3.2
+                )
+            }
         }
         pin.onClosed = { [weak self] closed in
             self?.pinnedPanels.removeAll { $0 === closed }
@@ -425,20 +446,29 @@ final class AppController {
         pb.writeObjects([item])
     }
 
-    @discardableResult
-    private func saveImageToFolder(_ image: CGImage) -> String {
-        let dir = settingsStore.ensureScreenshotsDirectory()
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        let stamp = formatter.string(from: Date())
-        let filename = "Gaze-\(stamp).png"
-        let url = dir.appendingPathComponent(filename)
+    private func saveImageToFolder(_ image: CGImage) -> Result<String, Error> {
+        let dir = URL(fileURLWithPath: settingsStore.settings.screenshotsFolder, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+            let stamp = formatter.string(from: Date())
+            let filename = "Gaze-\(stamp).png"
+            let url = dir.appendingPathComponent(filename)
 
-        let rep = NSBitmapImageRep(cgImage: image)
-        if let pngData = rep.representation(using: .png, properties: [:]) {
-            try? pngData.write(to: url, options: .atomic)
+            let rep = NSBitmapImageRep(cgImage: image)
+            guard let pngData = rep.representation(using: .png, properties: [:]) else {
+                throw NSError(
+                    domain: "dev.abcdlsj.gaze",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Failed to encode PNG"]
+                )
+            }
+            try pngData.write(to: url, options: .atomic)
+            return .success(filename)
+        } catch {
+            return .failure(error)
         }
-        return filename
     }
 
     private func openScreenshotsFolder() {

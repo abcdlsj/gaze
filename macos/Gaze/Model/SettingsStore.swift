@@ -148,6 +148,7 @@ final class SettingsStore: ObservableObject {
             onSettingsChanged?(settings)
         }
     }
+    @Published var hotkeyErrors: [HotkeyAction: String] = [:]
 
     var onSettingsChanged: ((AppSettings) -> Void)?
     private let fileURL: URL

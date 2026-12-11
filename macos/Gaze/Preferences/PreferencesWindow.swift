@@ -378,27 +378,32 @@ struct PreferencesRootView: View {
             VStack(spacing: 0) {
                 ShortcutFormRow(
                     label: "Capture Area",
-                    shortcut: $store.settings.hotkeys.captureArea
+                    shortcut: $store.settings.hotkeys.captureArea,
+                    error: store.hotkeyErrors[.captureArea]
                 )
                 rowHairline
                 ShortcutFormRow(
                     label: "Scrolling Capture",
-                    shortcut: $store.settings.hotkeys.captureScrolling
+                    shortcut: $store.settings.hotkeys.captureScrolling,
+                    error: store.hotkeyErrors[.captureScrolling]
                 )
                 rowHairline
                 ShortcutFormRow(
                     label: "Capture Text (OCR)",
-                    shortcut: $store.settings.hotkeys.captureOCR
+                    shortcut: $store.settings.hotkeys.captureOCR,
+                    error: store.hotkeyErrors[.captureOCR]
                 )
                 rowHairline
                 ShortcutFormRow(
                     label: "Capture Fullscreen",
-                    shortcut: $store.settings.hotkeys.captureFullscreen
+                    shortcut: $store.settings.hotkeys.captureFullscreen,
+                    error: store.hotkeyErrors[.captureFullscreen]
                 )
                 rowHairline
                 ShortcutFormRow(
                     label: "Pin Clipboard",
-                    shortcut: $store.settings.hotkeys.openClipboard
+                    shortcut: $store.settings.hotkeys.openClipboard,
+                    error: store.hotkeyErrors[.openClipboard]
                 )
             }
             .padding(.horizontal, 14)
@@ -813,6 +818,7 @@ private struct NativeRadioOption: View {
 private struct ShortcutFormRow: View {
     let label: String
     @Binding var shortcut: String
+    var error: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -823,7 +829,14 @@ private struct ShortcutFormRow: View {
 
             Spacer(minLength: 16)
 
-            HotkeyRecorderControl(shortcut: $shortcut)
+            VStack(alignment: .trailing, spacing: 3) {
+                HotkeyRecorderControl(shortcut: $shortcut)
+                if let error {
+                    Text(error)
+                        .font(GazeTheme.font(size: 10.5))
+                        .foregroundStyle(.red)
+                }
+            }
         }
         .padding(.vertical, 7)
     }

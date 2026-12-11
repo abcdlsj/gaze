@@ -19,6 +19,7 @@ final class HotkeyManager {
     private static let escapeHotKeyID: UInt32 = 100
 
     private nonisolated(unsafe) var hotKeyRefs: [HotkeyAction: EventHotKeyRef] = [:]
+    private var activeShortcuts: [HotkeyAction: String] = [:]
     private nonisolated(unsafe) var escapeHotKeyRef: EventHotKeyRef?
     private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
     var onTrigger: ((HotkeyAction) -> Void)?
@@ -45,14 +46,26 @@ final class HotkeyManager {
         }
     }
 
-    func apply(config: HotkeyConfig) {
-        unregisterAll()
-        register(config.captureArea, action: .captureArea)
-        register(config.captureFullscreen, action: .captureFullscreen)
-        register(config.captureWindow, action: .captureWindow)
-        register(config.captureScrolling, action: .captureScrolling)
-        register(config.captureOCR, action: .captureOCR)
-        register(config.openClipboard, action: .openClipboard)
+    /// Applies all configured shortcuts per-action without clearing unrelated bindings.
+    /// When a new shortcut fails to register, the previous working binding for that action
+    /// is restored and the failure reason is returned for UI feedback.
+    @discardableResult
+    func apply(config: HotkeyConfig) -> [HotkeyAction: String] {
+        var failures: [HotkeyAction: String] = [:]
+        let pairs: [(HotkeyAction, String)] = [
+            (.captureArea, config.captureArea),
+            (.captureFullscreen, config.captureFullscreen),
+            (.captureWindow, config.captureWindow),
+            (.captureScrolling, config.captureScrolling),
+            (.captureOCR, config.captureOCR),
+            (.openClipboard, config.openClipboard),
+        ]
+        for (action, rawShortcut) in pairs {
+            if let error = applySingle(rawShortcut, action: action) {
+                failures[action] = error
+            }
+        }
+        return failures
     }
 
     func unregisterAll() {
@@ -60,6 +73,7 @@ final class HotkeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+        activeShortcuts.removeAll()
     }
 
     /// Temporarily intercepts global `Escape` via Carbon `RegisterEventHotKey` while the
@@ -91,8 +105,47 @@ final class HotkeyManager {
         }
     }
 
-    private func register(_ shortcut: String, action: HotkeyAction) {
-        guard let parsed = Self.parseShortcut(shortcut) else { return }
+    private func applySingle(_ rawShortcut: String, action: HotkeyAction) -> String? {
+        let shortcut = rawShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+        if shortcut.isEmpty {
+            unregister(action)
+            return nil
+        }
+        if activeShortcuts[action] == shortcut, hotKeyRefs[action] != nil {
+            return nil
+        }
+        guard let parsed = Self.parseShortcut(shortcut) else {
+            return "Invalid shortcut"
+        }
+
+        let previousShortcut = activeShortcuts[action]
+        unregister(action)
+
+        if registerParsed(parsed, action: action) {
+            activeShortcuts[action] = shortcut
+            return nil
+        }
+
+        // Restore the previous working binding so a failed edit never leaves the user with no shortcut.
+        if let previousShortcut, let prevParsed = Self.parseShortcut(previousShortcut),
+           registerParsed(prevParsed, action: action) {
+            activeShortcuts[action] = previousShortcut
+        }
+        return "Taken by another app"
+    }
+
+    private func unregister(_ action: HotkeyAction) {
+        if let ref = hotKeyRefs.removeValue(forKey: action) {
+            UnregisterEventHotKey(ref)
+        }
+        activeShortcuts.removeValue(forKey: action)
+    }
+
+    @discardableResult
+    private func registerParsed(
+        _ parsed: (keyCode: UInt32, modifiers: UInt32),
+        action: HotkeyAction
+    ) -> Bool {
         var hotKeyID = EventHotKeyID()
         hotKeyID.signature = Self.signature
         hotKeyID.id = action.rawValue
@@ -108,7 +161,9 @@ final class HotkeyManager {
         )
         if status == noErr, let ref {
             hotKeyRefs[action] = ref
+            return true
         }
+        return false
     }
 
     private func installHandler() {
