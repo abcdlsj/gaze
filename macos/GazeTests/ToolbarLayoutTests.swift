@@ -44,4 +44,32 @@ final class ToolbarLayoutTests: XCTestCase {
         XCTAssertNotNil(placement.optionsFrame)
         XCTAssertTrue(canvas.contains(placement.optionsFrame!))
     }
+
+    @MainActor
+    func testResizeHandleHitTestingAndDirectionalCursors() {
+        let sel = CGRect(x: 100, y: 100, width: 300, height: 200)
+
+        // Corners win over adjacent edges
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 100, y: 100), in: sel), .topLeft)
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 400, y: 100), in: sel), .topRight)
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 400, y: 300), in: sel), .bottomRight)
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 100, y: 300), in: sel), .bottomLeft)
+
+        // Full-edge strips (not just midpoints) hit the corresponding edge handle
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 180, y: 100), in: sel), .top)
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 320, y: 300), in: sel), .bottom)
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 100, y: 160), in: sel), .left)
+        XCTAssertEqual(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 400, y: 240), in: sel), .right)
+
+        // Interior returns nil (drag/move region)
+        XCTAssertNil(OverlayCanvasView.hitTestResizeHandle(at: CGPoint(x: 250, y: 200), in: sel))
+
+        // Every resize handle uses a directional resize cursor, never pointingHand/openHand
+        for handle in OverlayCanvasView.ResizeHandle.allCases {
+            let cursor = OverlayCanvasView.resizeCursor(for: handle)
+            XCTAssertNotEqual(cursor, NSCursor.pointingHand)
+            XCTAssertNotEqual(cursor, NSCursor.openHand)
+            XCTAssertNotEqual(cursor, NSCursor.arrow)
+        }
+    }
 }

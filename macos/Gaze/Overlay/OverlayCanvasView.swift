@@ -32,7 +32,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         case movingAnnotation(lastPoint: CGPoint, pushedUndo: Bool)
     }
 
-    private enum ResizeHandle: CaseIterable {
+    enum ResizeHandle: CaseIterable, Equatable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
     }
 
@@ -562,8 +562,9 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
         // Select mode: check resize handles -> existing annotation -> move selection
         if document.activeTool == .select {
-            if let handle = hitTestResizeHandle(at: pt, in: sel) {
+            if let handle = Self.hitTestResizeHandle(at: pt, in: sel) {
                 dragMode = .resizingSelection(handle: handle, startMouse: pt, startRect: sel)
+                updateCursor(for: pt)
                 return
             }
 
@@ -572,11 +573,13 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
                 if let hit = document.hitTest(at: local) {
                     document.selectedAnnotationID = hit.id
                     dragMode = .movingAnnotation(lastPoint: local, pushedUndo: false)
+                    updateCursor(for: pt)
                     needsDisplay = true
                     return
                 } else {
                     document.selectedAnnotationID = nil
                     dragMode = .movingSelection(startMouse: pt, startRect: sel)
+                    updateCursor(for: pt)
                     needsDisplay = true
                     return
                 }
@@ -1212,14 +1215,113 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
-    private func hitTestResizeHandle(at point: CGPoint, in rect: CGRect) -> ResizeHandle? {
-        for handle in ResizeHandle.allCases {
-            let hp = handlePoint(handle, for: rect)
-            if hypot(point.x - hp.x, point.y - hp.y) <= 9 {
+    static func hitTestResizeHandle(at point: CGPoint, in rect: CGRect) -> ResizeHandle? {
+        let cornerRadius: CGFloat = 9
+        let corners: [(ResizeHandle, CGPoint)] = [
+            (.topLeft, CGPoint(x: rect.minX, y: rect.minY)),
+            (.topRight, CGPoint(x: rect.maxX, y: rect.minY)),
+            (.bottomRight, CGPoint(x: rect.maxX, y: rect.maxY)),
+            (.bottomLeft, CGPoint(x: rect.minX, y: rect.maxY)),
+        ]
+        for (handle, hp) in corners {
+            if hypot(point.x - hp.x, point.y - hp.y) <= cornerRadius {
                 return handle
             }
         }
+
+        // Edge midpoints and full border strips so hovering anywhere along an edge resizes smoothly
+        let edgeMargin: CGFloat = 6
+        let midRadius: CGFloat = 9
+        let mids: [(ResizeHandle, CGPoint)] = [
+            (.top, CGPoint(x: rect.midX, y: rect.minY)),
+            (.bottom, CGPoint(x: rect.midX, y: rect.maxY)),
+            (.left, CGPoint(x: rect.minX, y: rect.midY)),
+            (.right, CGPoint(x: rect.maxX, y: rect.midY)),
+        ]
+        for (handle, hp) in mids {
+            if hypot(point.x - hp.x, point.y - hp.y) <= midRadius {
+                return handle
+            }
+        }
+
+        if abs(point.y - rect.minY) <= edgeMargin && point.x >= rect.minX - edgeMargin && point.x <= rect.maxX + edgeMargin {
+            return .top
+        }
+        if abs(point.y - rect.maxY) <= edgeMargin && point.x >= rect.minX - edgeMargin && point.x <= rect.maxX + edgeMargin {
+            return .bottom
+        }
+        if abs(point.x - rect.minX) <= edgeMargin && point.y >= rect.minY - edgeMargin && point.y <= rect.maxY + edgeMargin {
+            return .left
+        }
+        if abs(point.x - rect.maxX) <= edgeMargin && point.y >= rect.minY - edgeMargin && point.y <= rect.maxY + edgeMargin {
+            return .right
+        }
         return nil
+    }
+
+    private static let nwseFallbackCursor: NSCursor = makeDiagonalResizeCursor(nwse: true)
+    private static let neswFallbackCursor: NSCursor = makeDiagonalResizeCursor(nwse: false)
+
+    private static func makeDiagonalResizeCursor(nwse: Bool) -> NSCursor {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size)
+        img.lockFocus()
+        defer { img.unlockFocus() }
+
+        let ctx = NSGraphicsContext.current?.cgContext
+        ctx?.saveGState()
+        ctx?.translateBy(x: 9, y: 9)
+        ctx?.rotate(by: nwse ? .pi / 4 : -.pi / 4)
+
+        let path = NSBezierPath()
+        // Double-headed horizontal arrow (rotated ±45° into NW-SE or NE-SW)
+        path.move(to: NSPoint(x: -7, y: 0))
+        path.line(to: NSPoint(x: -3.5, y: 3.2))
+        path.line(to: NSPoint(x: -3.5, y: 1.1))
+        path.line(to: NSPoint(x: 3.5, y: 1.1))
+        path.line(to: NSPoint(x: 3.5, y: 3.2))
+        path.line(to: NSPoint(x: 7, y: 0))
+        path.line(to: NSPoint(x: 3.5, y: -3.2))
+        path.line(to: NSPoint(x: 3.5, y: -1.1))
+        path.line(to: NSPoint(x: -3.5, y: -1.1))
+        path.line(to: NSPoint(x: -3.5, y: -3.2))
+        path.close()
+
+        NSColor.white.setStroke()
+        path.lineWidth = 2.0
+        path.lineJoinStyle = .round
+        path.stroke()
+
+        NSColor.black.setFill()
+        path.fill()
+        ctx?.restoreGState()
+
+        return NSCursor(image: img, hotSpot: NSPoint(x: 9, y: 9))
+    }
+
+    static func resizeCursor(for handle: ResizeHandle) -> NSCursor {
+        if #available(macOS 15.0, *) {
+            switch handle {
+            case .topLeft, .bottomRight:
+                return .frameResize(position: .topLeft, directions: .all)
+            case .topRight, .bottomLeft:
+                return .frameResize(position: .topRight, directions: .all)
+            case .left, .right:
+                return .frameResize(position: .left, directions: .all)
+            case .top, .bottom:
+                return .frameResize(position: .top, directions: .all)
+            }
+        }
+        switch handle {
+        case .left, .right:
+            return .resizeLeftRight
+        case .top, .bottom:
+            return .resizeUpDown
+        case .topLeft, .bottomRight:
+            return nwseFallbackCursor
+        case .topRight, .bottomLeft:
+            return neswFallbackCursor
+        }
     }
 
     private func resizedRect(_ r: CGRect, handle: ResizeHandle, dx: CGFloat, dy: CGFloat) -> CGRect {
@@ -1257,6 +1359,24 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     private func updateCursor(for pt: CGPoint) {
         NSCursor.setHiddenUntilMouseMoves(false)
+
+        switch dragMode {
+        case .resizingSelection(let handle, _, _):
+            Self.resizeCursor(for: handle).set()
+            return
+        case .movingSelection, .movingAnnotation:
+            NSCursor.closedHand.set()
+            return
+        case .creatingSelection:
+            NSCursor.crosshair.set()
+            return
+        case .drawingAnnotation:
+            NSCursor.crosshair.set()
+            return
+        case .none:
+            break
+        }
+
         if !toolbarView.isHidden && toolbarView.frame.contains(pt) {
             NSCursor.arrow.set()
             return
@@ -1277,8 +1397,8 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             }
             return
         }
-        if hitTestResizeHandle(at: pt, in: sel) != nil {
-            NSCursor.pointingHand.set()
+        if let handle = Self.hitTestResizeHandle(at: pt, in: sel) {
+            Self.resizeCursor(for: handle).set()
         } else if sel.contains(pt) {
             NSCursor.openHand.set()
         } else {
