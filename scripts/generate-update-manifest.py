@@ -117,10 +117,23 @@ def manifest_notes(raw: str) -> str:
     the actual changelog out of the window. Drop those trailing sections first and
     only then truncate. If nothing is left, fall back to the whole document so a
     notes file with unusual headings behaves exactly as it did before.
+
+    Truncation snaps back to a clean paragraph, line, sentence, or word boundary
+    (<= 500 characters) instead of cutting mid-word, which is what the in-app
+    update prompt showed before: "...in-place annotation s".
     """
     boiler = re.search(r"^##\s+(?:Assets|Install|First run)\b", raw, re.M | re.I)
     head = (raw[: boiler.start()] if boiler else raw).strip()
-    return (head or raw)[:500]
+    text = head or raw.strip()
+    if len(text) <= 500:
+        return text
+    window = text[:499]
+    for sep in ("\n\n", "\n", ". ", "。", " "):
+        idx = window.rfind(sep)
+        if idx >= 200:
+            trimmed = window[: idx + (len(sep) if sep in (". ", "。") else 0)].rstrip()
+            return trimmed if sep in ("\n\n", ". ", "。") else f"{trimmed}…"
+    return f"{window.rstrip()}…"
 
 
 def main() -> int:
