@@ -157,7 +157,7 @@ export function HotkeysTab({
                       isRecording
                         ? "border border-[#007AFF] bg-[#007AFF]/[0.08] text-[#0066D6] ring-[3px] ring-[#007AFF]/20"
                         : display
-                          ? "border border-black/[0.13] bg-gradient-to-b from-white to-[#F7F7F9] font-mono text-[#141416] shadow-[0_0.5px_1.5px_rgba(0,0,0,0.06)] hover:border-black/[0.24]"
+                          ? "font-kbd border border-black/[0.13] bg-gradient-to-b from-white to-[#F7F7F9] text-[#141416] shadow-[0_0.5px_1.5px_rgba(0,0,0,0.06)] hover:border-black/[0.24]"
                           : "border border-dashed border-black/[0.2] bg-white/80 font-normal text-[#63636C] hover:border-black/[0.34] hover:bg-white hover:text-[#2C2C30]"
                     }`}
                   >

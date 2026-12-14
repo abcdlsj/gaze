@@ -72,7 +72,7 @@ export function Tooltip({
           <span className="animate-tooltip-in inline-flex items-center gap-1.5 rounded-[7px] bg-[#18181B]/94 px-2 py-[5px] text-[11.5px] font-medium leading-none tracking-[-0.008em] text-white/95 antialiased shadow-[0_8px_24px_-4px_rgba(0,0,0,0.34),0_2px_6px_rgba(0,0,0,0.16)] ring-1 ring-white/[0.13] backdrop-blur-xl">
             <span>{label}</span>
             {shortcut && (
-              <kbd className="rounded-[4px] bg-white/[0.15] px-1.5 py-[2px] font-mono text-[10px] font-medium leading-none text-white/85">
+              <kbd className="font-kbd inline-flex items-center rounded-[4px] bg-white/[0.15] px-1.5 py-[2px] text-[10px] font-medium leading-none text-white/85">
                 {shortcut}
               </kbd>
             )}

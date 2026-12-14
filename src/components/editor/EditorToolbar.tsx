@@ -112,7 +112,7 @@ export function EditorToolbar({
     `${MENU_ICON_CLS} ${active ? "text-[#0066D6]" : "text-[#3F3F46]"}`;
 
   const shortcutCls = (active = false) =>
-    `font-mono text-[11px] ${active ? "text-[#0066D6]/80" : "text-[#63636C]"}`;
+    `font-kbd text-[11px] leading-none ${active ? "text-[#0066D6]/80" : "text-[#63636C]"}`;
 
   const isRedactActive =
     activeTool === "blur" ||

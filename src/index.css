@@ -61,6 +61,13 @@
     font-variant-numeric: tabular-nums;
   }
 
+  kbd,
+  .font-kbd {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+      system-ui, sans-serif;
+    letter-spacing: 0.04em;
+  }
+
   html,
   body,
   #root {

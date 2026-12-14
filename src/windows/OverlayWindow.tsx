@@ -858,7 +858,7 @@ export function OverlayWindow() {
         <div className="pointer-events-none absolute bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#161618]/88 px-3.5 py-1.5 text-[12px] font-medium text-white/95 antialiased shadow-[0_10px_28px_rgba(0,0,0,0.38)] ring-1 ring-white/[0.14] backdrop-blur-xl">
           <ScrollText className="h-3.5 w-3.5 text-[#38A8FF]" />
           <span>Scrolling Capture — Click window or drag region</span>
-          <kbd className="rounded-[4px] bg-white/[0.14] px-1.5 py-[1px] font-mono text-[10px] text-white/80">
+          <kbd className="font-kbd inline-flex items-center rounded-[4px] bg-white/[0.14] px-1.5 py-[1px] text-[10px] leading-none text-white/80">
             Esc
           </kbd>
         </div>
@@ -882,7 +882,7 @@ export function OverlayWindow() {
               <span className="font-mono text-[11px] tabular-nums">
                 {session.monitor_index + 1}/{session.monitor_count}
               </span>
-              <kbd className="rounded-[4px] bg-white/[0.14] px-1 py-[1px] font-mono text-[9.5px] leading-none text-white/80">
+              <kbd className="font-kbd inline-flex items-center rounded-[4px] bg-white/[0.14] px-1 py-[1px] text-[9.5px] leading-none text-white/80">
                 D
               </kbd>
             </button>
@@ -1062,7 +1062,7 @@ export function OverlayWindow() {
             />
             <span ref={loupeHexRef}>#000000</span>
           </span>
-          <kbd className="rounded-[3px] bg-white/[0.14] px-1 py-[1px] font-mono text-[9.5px] leading-none text-white/75">
+          <kbd className="font-kbd inline-flex items-center rounded-[3px] bg-white/[0.14] px-1 py-[1px] text-[9.5px] leading-none text-white/75">
             Tab
           </kbd>
         </div>
