@@ -17,9 +17,26 @@ final class PreferencesWindowController {
     }
 
     func show() {
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+        }
         if let existing = window {
-            existing.makeKeyAndOrderFront(nil)
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
+            Self.ensureOnVisibleScreen(existing)
             NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            if !existing.isOnActiveSpace || !existing.isVisible {
+                let orig = existing.collectionBehavior
+                existing.collectionBehavior = orig
+                    .subtracting([.canJoinAllSpaces, .stationary])
+                    .union(.moveToActiveSpace)
+                existing.orderOut(nil)
+                existing.makeKeyAndOrderFront(nil)
+                existing.collectionBehavior = orig
+                NSApp.activate(ignoringOtherApps: true)
+            }
             return
         }
 
@@ -53,6 +70,31 @@ final class PreferencesWindowController {
 
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func ensureOnVisibleScreen(_ win: NSWindow) {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        let frame = win.frame
+        let minVisW = min(64, max(1, frame.width))
+        let minVisH = min(64, max(1, frame.height))
+        let topY = frame.maxY
+        let reachable = screens.contains { screen in
+            let vis = screen.visibleFrame
+            guard topY >= vis.minY + 32 && topY <= vis.maxY + 24 else { return false }
+            let inter = frame.intersection(vis)
+            return !inter.isNull && inter.width >= minVisW && inter.height >= minVisH
+        }
+        if reachable { return }
+
+        let cursor = NSEvent.mouseLocation
+        let target = screens.first { $0.frame.contains(cursor) } ?? screens[0]
+        let vis = target.visibleFrame
+        let w = min(frame.width, vis.width)
+        let h = min(frame.height, vis.height)
+        let x = round(vis.minX + (vis.width - w) * 0.5)
+        let y = round(vis.minY + (vis.height - h) * 0.5)
+        win.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true, animate: false)
     }
 
     private static func resizeWindowKeepingTopAnchor(

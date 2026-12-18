@@ -45,10 +45,12 @@ final class OverlayPanel: NSPanel {
         }
 
         level = .screenSaver
+        // Deliberately omit `.stationary`: combining `.stationary` with `.canJoinAllSpaces`
+        // on an ordered-out NSPanel can cause SkyLight to pin its CGWindowID to a stale Space
+        // across sleep/wake or Mission Control Space churn.
         collectionBehavior = [
             .canJoinAllSpaces,
             .fullScreenAuxiliary,
-            .stationary,
             .ignoresCycle,
         ]
         isOpaque = true
@@ -84,9 +86,24 @@ final class OverlayPanel: NSPanel {
     }
 
     func present() {
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+        }
         setFrame(frame, display: true)
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
+        if !isOnActiveSpace || !isVisible {
+            let desired: NSWindow.CollectionBehavior = [
+                .canJoinAllSpaces,
+                .fullScreenAuxiliary,
+                .ignoresCycle,
+            ]
+            collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .moveToActiveSpace]
+            orderOut(nil)
+            makeKeyAndOrderFront(nil)
+            orderFrontRegardless()
+            collectionBehavior = desired
+        }
         makeFirstResponder(canvasView)
         NSCursor.setHiddenUntilMouseMoves(false)
         NSCursor.crosshair.set()

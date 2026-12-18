@@ -2149,6 +2149,9 @@ impl OverlayController {
         for dp in &self.panels {
             dp.panel.ensure_overlay_presentation_config();
             dp.panel.orderFrontRegardless();
+            if !dp.panel.isOnActiveSpace() || !dp.panel.isVisible() {
+                crate::macos_window::rebind_window_to_active_space(&dp.panel, false);
+            }
         }
         if let Some(active_dp) = self.panels.get(active_idx) {
             active_dp.panel.makeKeyAndOrderFront(None);
@@ -3180,6 +3183,9 @@ impl OverlayController {
                 ns_win.setAcceptsMouseMovedEvents(true);
                 ns_win.orderFrontRegardless();
                 ns_win.makeKeyAndOrderFront(None);
+                if !ns_win.isOnActiveSpace() || !ns_win.isVisible() {
+                    crate::macos_window::rebind_window_to_active_space(ns_win, true);
+                }
                 if !is_nspanel && !has_other_visible_window_on_different_space(&self.app) {
                     #[allow(deprecated)]
                     let _ = NSRunningApplication::currentApplication().activateWithOptions(

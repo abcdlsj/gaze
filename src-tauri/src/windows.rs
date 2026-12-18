@@ -122,14 +122,23 @@ pub(crate) fn select_reopen_window_label(visible_labels: &[String]) -> Option<St
 }
 
 pub fn handle_reopen(app: &AppHandle) {
-    let mut visible_labels: Vec<String> = app
+    #[cfg(target_os = "macos")]
+    let app_hidden = macos_window::is_app_hidden();
+    #[cfg(not(target_os = "macos"))]
+    let app_hidden = false;
+
+    let mut restorable_labels: Vec<String> = app
         .webview_windows()
         .into_iter()
-        .filter_map(|(label, win)| win.is_visible().ok().filter(|&v| v).map(|_| label))
+        .filter_map(|(label, win)| {
+            let visible = win.is_visible().unwrap_or(false);
+            let minimized = win.is_minimized().unwrap_or(false);
+            (visible || minimized || app_hidden).then_some(label)
+        })
         .collect();
-    visible_labels.sort();
+    restorable_labels.sort();
 
-    if let Some(label) = select_reopen_window_label(&visible_labels) {
+    if let Some(label) = select_reopen_window_label(&restorable_labels) {
         if let Some(win) = app.get_webview_window(&label) {
             activate_and_focus_window(&win, Some(90));
             return;
