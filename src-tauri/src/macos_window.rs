@@ -572,7 +572,8 @@ pub fn activate_and_focus_window(window: &WebviewWindow, follow_up_ms: Option<u6
                 let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
                 let current_generation = FOCUS_FOLLOW_UP_GENERATION.load(Ordering::Acquire);
                 let on_active_space = ns_window.isOnActiveSpace();
-                let active_and_key = is_app_active_and_window_key(mtm, ns_window) && on_active_space;
+                let active_and_key =
+                    is_app_active_and_window_key(mtm, ns_window) && on_active_space;
                 if !should_run_focus_follow_up(
                     generation,
                     current_generation,
@@ -1023,13 +1024,10 @@ mod tests {
         .is_some());
 
         // Empty screen list -> no-op.
-        assert!(heal_window_frame_for_screens(
-            disconnected,
-            &[],
-            NSPoint::new(0.0, 0.0),
-            true
-        )
-        .is_none());
+        assert!(
+            heal_window_frame_for_screens(disconnected, &[], NSPoint::new(0.0, 0.0), true)
+                .is_none()
+        );
 
         let Some(mtm) = MainThreadMarker::new() else {
             return;
