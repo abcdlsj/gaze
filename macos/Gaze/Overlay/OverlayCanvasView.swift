@@ -1077,11 +1077,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         let sampleColor = NSColor(hex: hex) ?? .black
 
         let coordText = "\(pxX), \(pxY)"
-        let coordAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
-            .foregroundColor: GazeTheme.hudPillSubtextNS,
-        ]
-        (coordText as NSString).draw(at: CGPoint(x: footerRect.minX + 8, y: footerRect.minY + 4), withAttributes: coordAttrs)
+        (coordText as NSString).draw(at: CGPoint(x: footerRect.minX + 8, y: footerRect.minY + 4), withAttributes: LoupeText.coord)
 
         let swatchRect = CGRect(x: footerRect.minX + 8, y: footerRect.minY + 20, width: 10, height: 10)
         ctx.setFillColor(sampleColor.cgColor)
@@ -1090,17 +1086,9 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
         ctx.setLineWidth(0.75)
         ctx.strokeEllipse(in: swatchRect)
 
-        let hexAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: GazeTheme.hudPillTextNS,
-        ]
-        (hex as NSString).draw(at: CGPoint(x: swatchRect.maxX + 6, y: footerRect.minY + 18.5), withAttributes: hexAttrs)
+        (hex as NSString).draw(at: CGPoint(x: swatchRect.maxX + 6, y: footerRect.minY + 18.5), withAttributes: LoupeText.hex)
 
-        let hintAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9, weight: .medium),
-            .foregroundColor: GazeTheme.hudPillSubtextNS,
-        ]
-        ("C" as NSString).draw(at: CGPoint(x: footerRect.maxX - 15, y: footerRect.minY + 19), withAttributes: hintAttrs)
+        ("C" as NSString).draw(at: CGPoint(x: footerRect.maxX - 15, y: footerRect.minY + 19), withAttributes: LoupeText.hint)
 
         ctx.restoreGState()
 
@@ -1405,4 +1393,26 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             NSCursor.arrow.set()
         }
     }
+}
+
+/// Loupe footer text attributes, resolved once.
+///
+/// The loupe redraws on every mouse move. Building system monospaced fonts per
+/// frame crashed a 3-day-old process inside CoreText (`ApplyFont` inserted a nil
+/// object into an attribute dictionary). Resolving the fonts once removes the
+/// per-frame font lookup and keeps a strong reference for the app lifetime.
+@MainActor
+private enum LoupeText {
+    static let coord: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
+        .foregroundColor: GazeTheme.hudPillSubtextNS,
+    ]
+    static let hex: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
+        .foregroundColor: GazeTheme.hudPillTextNS,
+    ]
+    static let hint: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 9, weight: .medium),
+        .foregroundColor: GazeTheme.hudPillSubtextNS,
+    ]
 }
