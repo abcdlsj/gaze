@@ -84,6 +84,10 @@ export function PreferencesWindow() {
   const activeTabRef = useRef<TabId>(activeTab);
   activeTabRef.current = activeTab;
   const clickedAtRef = useRef<number | null>(null);
+  // The download command replies with the status from when it started, and
+  // progress events can arrive before that reply. Applying it after them would
+  // pull the pill back to 0% (or back to "downloading" after it finished).
+  const statusEventsRef = useRef(0);
   const committingRef = useRef(false);
 
   // Sync active tab to backend so tray-initiated restarts restore the same tab.
@@ -129,6 +133,7 @@ export function PreferencesWindow() {
 
     const handleUpdate = (next: UpdateStatus) => {
       if (!active) return;
+      statusEventsRef.current += 1;
       setUpdateStatus(next);
       if (next.state === "error" && next.error) {
         setUpdateNotice(next.error);
@@ -192,8 +197,9 @@ export function PreferencesWindow() {
     setUpdateNotice(null);
     clickedAtRef.current = Date.now();
     try {
+      const events = statusEventsRef.current;
       const next = await updaterDownloadUpdate();
-      setUpdateStatus(next);
+      if (statusEventsRef.current === events) setUpdateStatus(next);
     } catch (err) {
       clickedAtRef.current = null;
       setUpdateNotice(String(err));
