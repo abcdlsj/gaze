@@ -21,6 +21,13 @@ export function ThumbnailWindow({ captureId }: { captureId: string }) {
   const [meta, setMeta] = useState<CaptureMeta | null>(null);
   const [hovered, setHovered] = useState(false);
   const [status, setStatus] = useState<"copied" | "saved" | null>(null);
+  // A second copy inside the window restarts the timer; otherwise the first
+  // timer clears the label early and it flicks off mid-way.
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restartStatusTimer = (fn: () => void, ms: number) => {
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(fn, ms);
+  };
   const revealedRef = useRef(false);
   const modKey = isMacPlatform() ? "⌘" : "Ctrl+";
 
@@ -91,13 +98,13 @@ export function ThumbnailWindow({ captureId }: { captureId: string }) {
   const handleCopy = async () => {
     await copyCaptureById(captureId);
     setStatus("copied");
-    setTimeout(() => setStatus(null), 1000);
+    restartStatusTimer(() => setStatus(null), 1000);
   };
 
   const handleSave = async () => {
     await saveCaptureById(captureId);
     setStatus("saved");
-    setTimeout(() => setStatus(null), 1000);
+    restartStatusTimer(() => setStatus(null), 1000);
   };
 
   const handlePin = async () => {
@@ -131,7 +138,7 @@ export function ThumbnailWindow({ captureId }: { captureId: string }) {
         e.preventDefault();
         void copyCaptureById(captureId).then(() => {
           setStatus("copied");
-          setTimeout(() => setStatus(null), 1000);
+          restartStatusTimer(() => setStatus(null), 1000);
         });
         return;
       }
@@ -139,7 +146,7 @@ export function ThumbnailWindow({ captureId }: { captureId: string }) {
         e.preventDefault();
         void saveCaptureById(captureId).then(() => {
           setStatus("saved");
-          setTimeout(() => setStatus(null), 1000);
+          restartStatusTimer(() => setStatus(null), 1000);
         });
       }
     };

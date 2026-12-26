@@ -19,6 +19,13 @@ export function PinWindow({ captureId }: { captureId: string }) {
   const [opacity, setOpacity] = useState(1);
   const scaleRef = useRef(1);
   const [copied, setCopied] = useState(false);
+  // A second copy inside the window restarts the timer; otherwise the first
+  // timer clears the label early and it flicks off mid-way.
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restartCopiedTimer = (fn: () => void, ms: number) => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(fn, ms);
+  };
   const revealedRef = useRef(false);
   const modKey = isMacPlatform() ? "⌘" : "Ctrl+";
 
@@ -59,7 +66,7 @@ export function PinWindow({ captureId }: { captureId: string }) {
         e.preventDefault();
         void copyCaptureById(captureId).then(() => {
           setCopied(true);
-          setTimeout(() => setCopied(false), 900);
+          restartCopiedTimer(() => setCopied(false), 900);
         });
       }
     };
@@ -129,7 +136,7 @@ export function PinWindow({ captureId }: { captureId: string }) {
             onClick={() =>
               void copyCaptureById(captureId).then(() => {
                 setCopied(true);
-                setTimeout(() => setCopied(false), 900);
+                restartCopiedTimer(() => setCopied(false), 900);
               })
             }
             className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] transition hover:bg-white/15"
