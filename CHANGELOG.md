@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.6] - 2026-12-26
+
+Gaze 0.4.6 fixes a crash that could happen while capturing with the magnifier when the system text engine failed to resolve a font, and tightens typography across the settings, history and tooltip interface.
+
+### Fixed
+- **Magnifier crash:** the three lines of text at the bottom of the magnifier (coordinates, HEX, hint) no longer rebuild their font on every mouse move; the font is created once with a fallback, avoiding a CoreText empty-font exception after long uptime.
+
+### Improved
+- **UI typography:** automatic spacing between Chinese and Latin text and strict line breaks in the settings, history and tip surfaces; code and inputs are unaffected.
+
 ## [0.4.5] - 2026-12-18
 
 修复 macOS 久跑、息屏唤醒或频繁切换 Space 后截图浮层与编辑器窗口偶发不可见的问题，窗口弹出时会自动自愈离屏坐标与旧 Space 绑定。
