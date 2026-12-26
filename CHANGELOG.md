@@ -2,10 +2,12 @@
 
 ## [0.4.6] - 2026-12-26
 
-Gaze 0.4.6 fixes a crash that could happen while capturing with the magnifier when the system text engine failed to resolve a font, and tightens typography across the settings, history and tooltip interface.
+Gaze 0.4.6 fixes a crash that could happen while capturing with the magnifier when the system text engine failed to resolve a font, keeps the update progress from jumping back during a download, holds copy and save confirmations for their full time, and tightens typography across the settings, history and tooltip interface.
 
 ### Fixed
 - **Magnifier crash:** the three lines of text at the bottom of the magnifier (coordinates, HEX, hint) no longer rebuild their font on every mouse move; the font is created once with a fallback, avoiding a CoreText empty-font exception after long uptime.
+- **Update progress:** after you start an update, the progress indicator no longer drops back to 0%, or back to "downloading" after a fast download has already finished.
+- **Copy and save hint:** copying or saving twice in a row no longer clears the success hint in the pinned window and thumbnail early; it stays up for its full time.
 
 ### Improved
 - **UI typography:** automatic spacing between Chinese and Latin text and strict line breaks in the settings, history and tip surfaces; code and inputs are unaffected.
