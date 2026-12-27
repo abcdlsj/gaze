@@ -43,6 +43,10 @@ final class ToolOptionsBarView: NSVisualEffectView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateChromeAppearance()
@@ -108,7 +112,7 @@ final class ToolOptionsBarView: NSVisualEffectView {
 
             if currentBlurStyle != .blackout {
                 addDivider()
-                let slider = NSSlider(value: Double(currentBlurStrength), minValue: 4, maxValue: 28, target: self, action: #selector(blurSliderChanged(_:)))
+                let slider = FirstMouseSlider(value: Double(currentBlurStrength), minValue: 4, maxValue: 28, target: self, action: #selector(blurSliderChanged(_:)))
                 slider.frame = NSRect(x: x, y: round((h - 20) * 0.5), width: 92, height: 20)
                 slider.controlSize = .small
                 addSubview(slider)
@@ -233,6 +237,9 @@ private final class ColorSwatchButton: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingArea { removeTrackingArea(existing) }
@@ -296,6 +303,9 @@ private final class StrokeDotButton: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -367,6 +377,9 @@ private final class OptionPillButton: NSView {
         return NSSize(width: ceil(size.width) + 18, height: 24)
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingArea { removeTrackingArea(existing) }
@@ -426,4 +439,8 @@ private final class OptionPillButton: NSView {
         )
         (title as NSString).draw(at: origin, withAttributes: attrs)
     }
+}
+
+private final class FirstMouseSlider: NSSlider {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -59,6 +59,8 @@ final class OverlayPanel: NSPanel {
         hidesOnDeactivate = false
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = false
+        isMovable = false
+        isMovableByWindowBackground = false
         isReleasedWhenClosed = false
 
         canvasView.frame = NSRect(origin: .zero, size: snapshot.screenFrame.size)

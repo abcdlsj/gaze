@@ -47,6 +47,7 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     init(
         snapshot: DisplaySnapshot,
@@ -513,9 +514,12 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             return
         }
 
-        // If a drawing tool is active and click is inside selection, start drawing!
-        if document.activeTool != .select && sel.contains(pt) {
-            let local = CGPoint(x: pt.x - sel.minX, y: pt.y - sel.minY)
+        // If a drawing tool is active and click is inside (or on the border of) selection, start drawing!
+        if document.activeTool != .select && sel.insetBy(dx: -2, dy: -2).contains(pt) {
+            let local = CGPoint(
+                x: max(0, min(sel.width, pt.x - sel.minX)),
+                y: max(0, min(sel.height, pt.y - sel.minY))
+            )
             switch document.activeTool {
             case .text:
                 beginInlineText(at: local, selectionOrigin: sel.origin)
@@ -657,14 +661,25 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
 
     override func mouseUp(with event: NSEvent) {
         NSCursor.setHiddenUntilMouseMoves(false)
-        let pt = convert(event.locationInWindow, from: nil)
+        let pt = clampedToBounds(convert(event.locationInWindow, from: nil))
         lastMousePoint = pt
 
         switch dragMode {
         case .creatingSelection(let anchor):
             let dragDist = hypot(pt.x - anchor.x, pt.y - anchor.y)
-            if dragDist < 5, let hovered = hoveredWindow {
-                selectionRect = hovered.localRect
+            if dragDist < 5 {
+                if windowSnapEnabled,
+                   let snapped = snapshot.windows.first(where: { $0.localRect.contains(pt) }) ?? hoveredWindow {
+                    selectionRect = snapped.localRect
+                    hoveredWindow = nil
+                }
+            } else {
+                selectionRect = CGRect(
+                    x: min(anchor.x, pt.x),
+                    y: min(anchor.y, pt.y),
+                    width: abs(pt.x - anchor.x),
+                    height: abs(pt.y - anchor.y)
+                )
                 hoveredWindow = nil
             }
             if let sel = selectionRect, sel.width < 8 || sel.height < 8 {
@@ -687,7 +702,20 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             updateCursor(for: pt)
             needsDisplay = true
 
-        case .drawingAnnotation(let ann):
+        case .drawingAnnotation(var ann):
+            if let sel = selectionRect {
+                let local = CGPoint(
+                    x: max(0, min(sel.width, pt.x - sel.minX)),
+                    y: max(0, min(sel.height, pt.y - sel.minY))
+                )
+                if ann.kind == .pen {
+                    if ann.points.last != local {
+                        ann.points.append(local)
+                    }
+                } else {
+                    ann.end = local
+                }
+            }
             let valid: Bool
             switch ann.kind {
             case .pen:
@@ -705,7 +733,38 @@ final class OverlayCanvasView: NSView, NSTextFieldDelegate {
             updateCursor(for: pt)
             needsDisplay = true
 
-        case .movingSelection, .resizingSelection, .movingAnnotation:
+        case .movingSelection(let startMouse, let startRect):
+            let dx = pt.x - startMouse.x
+            let dy = pt.y - startMouse.y
+            var moved = startRect.offsetBy(dx: dx, dy: dy)
+            moved.origin.x = max(0, min(bounds.width - moved.width, moved.origin.x))
+            moved.origin.y = max(0, min(bounds.height - moved.height, moved.origin.y))
+            selectionRect = moved
+            dragMode = .none
+            updateFloatingBars()
+            updateCursor(for: pt)
+            needsDisplay = true
+
+        case .resizingSelection(let handle, let startMouse, let startRect):
+            let dx = pt.x - startMouse.x
+            let dy = pt.y - startMouse.y
+            selectionRect = resizedRect(startRect, handle: handle, dx: dx, dy: dy)
+            dragMode = .none
+            updateFloatingBars()
+            updateCursor(for: pt)
+            needsDisplay = true
+
+        case .movingAnnotation(let lastPoint, var pushedUndo):
+            if let sel = selectionRect {
+                let local = CGPoint(x: pt.x - sel.minX, y: pt.y - sel.minY)
+                if local != lastPoint {
+                    if !pushedUndo {
+                        document.pushUndoCheckpoint()
+                        pushedUndo = true
+                    }
+                    document.translateSelected(dx: local.x - lastPoint.x, dy: local.y - lastPoint.y)
+                }
+            }
             dragMode = .none
             updateFloatingBars()
             updateCursor(for: pt)
