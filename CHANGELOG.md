@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.7] - 2026-12-27
+
+Gaze 0.4.7 fixes missed first clicks and dropped fast drags on the native macOS capture overlay, and updates the local macOS install script to build the native Xcode app instead of the legacy Tauri bundle.
+
+### Fixed
+- **First-click response on macOS overlay:** the capture canvas, floating annotation toolbar, and tool options controls (color swatches, stroke dots, option pills, and blur slider) now accept the first click when Gaze is not the active app, and the full-screen overlay panel can no longer be dragged out of place.
+- **Fast selection and annotation drags:** releasing a quick selection drag, rectangle, line, arrow, or pen stroke now commits the final pointer position on mouse-up instead of dropping short drags, and window snap hits the clicked window rather than a stale hover target.
+- **Local macOS install script:** `scripts/install-macos.sh` now builds and signs the native `macos/Gaze.xcodeproj` app.
+
 ## [0.4.6] - 2026-12-26
 
 Gaze 0.4.6 fixes a crash that could happen while capturing with the magnifier when the system text engine failed to resolve a font, keeps the update progress from jumping back during a download, holds copy and save confirmations for their full time, and tightens typography across the settings, history and tooltip interface.
